@@ -454,6 +454,7 @@ test('a verified TikTok room relays chat, likes and deduplicated gift increments
     likes,
     likes,
     event('WebcastLikeMessage', 'l2', { count: 25 }),
+    event('WebcastSocialMessage', 'climb-follow', { action: '1' }),
     gift('gift-initial', 1),
     gift('gift-repeat', 1),
     gift('gift-foreign-recipient', 2, 'another-host'),
@@ -463,7 +464,10 @@ test('a verified TikTok room relays chat, likes and deduplicated gift increments
     expect(messages).toEqual([
       { type: 'status', live: false },
       { type: 'status', live: true },
-      ...['boulder', 'boost', 'hauler', 'hauler'].map((effect) => ({
+      { type: 'action', action: { name: 'Viewer', effect: 'boulder' } },
+      { type: 'action', action: { name: 'Viewer', effect: 'boulder', count: 2 } },
+      { type: 'action', action: { name: 'Viewer', effect: 'boulder', count: 3 } },
+      ...['hauler', 'hauler', 'hauler'].map((effect) => ({
         type: 'action',
         action: { name: 'Viewer', effect },
       })),

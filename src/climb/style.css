@@ -113,6 +113,7 @@ body {
   min-width: 56px;
 }
 .stats {
+  grid-column: 3;
   justify-items: end;
 }
 .countdown b,
@@ -327,127 +328,8 @@ body {
   font-size: clamp(8px, 0.95vw, 12px);
 }
 
-.desk-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-.instructions,
-.buttons {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.instructions {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-}
-kbd {
-  font: inherit;
-  font-size: 10px;
-  padding: 2px 5px;
-  background: #1a293cd4;
-  border: 1px solid #c7d8ef66;
-  border-radius: 5px;
-  color: #fbf5e8;
-}
-button,
-summary {
-  font: inherit;
-  font-weight: 800;
-  color: #f8f2e3;
-  font-size: 12px;
-  border: 1px solid #c9d9e76b;
-  border-radius: 8px;
-  background: #182535ed;
-  padding: 8px 10px;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-}
-button:hover,
-summary:hover {
-  background: #2c4359;
-}
-button[aria-pressed='true'] {
-  color: var(--teal);
-}
-button:focus-visible,
-summary:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 3px;
-}
-details {
-  position: relative;
-}
-.practice-options {
-  position: absolute;
-  bottom: calc(100% + 5px);
-  right: 0;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 5px;
-  padding: 6px;
-  background: #152333;
-  border-radius: 9px;
-}
-.practice-options button {
-  min-width: 100px;
-  text-align: left;
-}
-.touch-controls {
-  display: none;
-}
-.broadcast .desk-controls,
-.broadcast .touch-controls,
-.unsupported .desk-controls,
-.unsupported .touch-controls,
 .unsupported .audience {
   display: none;
-}
-
-@media (max-width: 575px) {
-  .identity {
-    gap: 4px 5px;
-  }
-  .identity h1 {
-    white-space: normal;
-  }
-  .identity em {
-    display: block;
-  }
-  .action {
-    top: 19%;
-  }
-  .instructions {
-    display: none;
-  }
-  .desk-controls {
-    justify-content: center;
-  }
-}
-
-@media (pointer: coarse) {
-  .key-start {
-    display: none;
-  }
-  .touch-controls {
-    display: flex;
-    justify-content: center;
-    gap: 6px;
-  }
-  .touch-controls button {
-    min-width: 45px;
-    min-height: 43px;
-    touch-action: none;
-  }
-  .practice-options {
-    right: -28px;
-  }
 }
 
 @media (min-height: 1200px) {

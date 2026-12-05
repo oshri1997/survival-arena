@@ -143,8 +143,8 @@ export function makeCanyon(scene: T.Scene) {
       }
     }
   }
-  for (const z of [0, 32, 64, 90]) {
-    put(0, 0.014, z, 9.4, 0.026, 0.075, z === 90 ? neon : pale);
+  for (let z = 0; z < SUMMIT; z += 32) {
+    put(0, 0.014, z, 9.4, 0.026, 0.075, z >= SUMMIT - 32 ? neon : pale);
     for (const x of [-2.3, 0, 2.3]) {
       const left = put(x - 0.245, 0.045, z + 0.8, 0.09, 0.025, 0.73, pale);
       const right = put(x + 0.245, 0.045, z + 0.8, 0.09, 0.025, 0.73, pale);
@@ -153,7 +153,7 @@ export function makeCanyon(scene: T.Scene) {
     }
   }
 
-  for (const z of [13.5, 31.5, 49.5, 67.5, 85.5]) {
+  for (let z = 13.5; z < SUMMIT; z += 18) {
     for (const side of [-1, 1]) {
       const x = side * 5.06;
       put(x, 0.44, z, 0.4, 0.88, 0.62, dark, false);
@@ -238,14 +238,14 @@ export function makeCanyon(scene: T.Scene) {
     return seed / 4294967296;
   };
   const pillarPalette = [0x8d4e5b, 0xa86055, 0xbd7c62, 0x6a536c];
-  const formation = new T.InstancedMesh(rockGeometry, surface(0xffffff), 104);
+  const formation = new T.InstancedMesh(rockGeometry, surface(0xffffff), Math.ceil(SUMMIT * 0.85));
   const transform = new T.Object3D();
   for (let i = 0; i < formation.count; i++) {
     const side = i % 2 ? 1 : -1;
-    const z = random() * 177 - 32;
+    const z = random() * (SUMMIT + 80) - 32;
     const x = side * (12 + random() * 47);
     const height = 4 + random() ** 1.65 * 25 + (Math.abs(x) - 12) * 0.2;
-    transform.position.set(x, ground(z) * 0.32 - 24 + random() * 8, -z);
+    transform.position.set(x, ground(z) - 24 + random() * 8, -z);
     transform.scale.set(3 + random() * 8, height, 4 + random() * 8);
     transform.rotation.set((random() - 0.5) * 0.22, random() * Math.PI, (random() - 0.5) * 0.35);
     transform.updateMatrix();

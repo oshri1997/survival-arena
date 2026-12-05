@@ -1,9 +1,10 @@
 import type { AudienceAction, DropKind } from './contracts';
 
-export const SUMMIT = 96;
+export const SUMMIT = 300;
 export const HALF_TRACK = 5.15;
-export const ROUND_TIME = 75;
-export const HOLD_TIME = 4;
+export const HOLD_TIME = 10;
+// These are hold stages, not seconds remaining.
+export const summitStage = (hold: number) => (hold < 3 ? 3 : hold < 6 ? 2 : 1);
 export const STEP = 1 / 60;
 export const DROP_SPECS = {
   barrel: { radius: 0.64, width: 0.57, impulse: 9, height: 0.95 },
@@ -46,7 +47,6 @@ export class Run {
   readonly props: FallingProp[] = [];
   readonly impacts: Impact[] = [];
   readonly runner = { x: 0, distance: 0, height: 0, speed: 0, side: 0, jumpSpeed: 0 };
-  remaining = ROUND_TIME;
   hold = 0;
   wins = 0;
   falls = 0;
@@ -56,7 +56,7 @@ export class Run {
   boost = 0;
   stun = 0;
   falling = 0;
-  result: 'win' | 'time' | undefined;
+  result: 'win' | undefined;
   private goalDelay = 0;
   private nextHazard = 2;
   private nextProp = 0;
@@ -68,7 +68,6 @@ export class Run {
 
   restart() {
     this.round++;
-    this.remaining = ROUND_TIME;
     this.hold = this.elapsed = this.goalDelay = this.boost = this.stun = this.falling = 0;
     this.nextHazard = 2;
     this.audienceDelay = 0;
@@ -83,8 +82,18 @@ export class Run {
   }
 
   offer(action: AudienceAction) {
-    if (this.queue.length >= 12) return false;
-    this.queue.push(action);
+    if (this.queue.length >= 12) {
+      const batch = this.queue.find((pending) => pending.effect === action.effect);
+      if (batch) {
+        batch.count = (batch.count ?? 1) + (action.count ?? 1);
+        if (batch.name !== action.name) {
+          batch.name = 'Audience';
+          delete batch.avatar;
+        }
+        return true;
+      }
+    }
+    this.queue.push({ ...action });
     return true;
   }
 
@@ -138,7 +147,7 @@ export class Run {
         Math.abs(prop.x - x) < DROP_SPECS[prop.kind].width + 0.5 &&
         prop.distance - distance < 2.8,
     );
-    return { drive: 1, lateral: clamp((target - x) * 1.4, -1, 1), jump };
+    return { drive: distance < SUMMIT ? 1 : 0, lateral: clamp((target - x) * 1.4, -1, 1), jump };
   }
 
   step(input: Input, dt = STEP): AudienceAction | undefined {
@@ -152,11 +161,6 @@ export class Run {
       if (!this.activity) return;
     }
     this.elapsed += dt;
-    this.remaining = Math.max(0, this.remaining - dt);
-    if (this.remaining === 0) {
-      this.finish('time');
-      return;
-    }
     this.boost = Math.max(0, this.boost - dt);
     this.stun = Math.max(0, this.stun - dt);
     this.updateRunner(input, dt);
@@ -172,7 +176,9 @@ export class Run {
     this.audienceDelay -= dt;
     let action: AudienceAction | undefined;
     if (this.audienceDelay <= 0 && this.queue.length) {
-      action = this.queue.shift()!;
+      const batch = this.queue.shift()!;
+      if ((batch.count ?? 1) > 1) this.queue.push({ ...batch, count: batch.count! - 1 });
+      action = { effect: batch.effect, name: batch.name, avatar: batch.avatar };
       this.audienceDelay = 0.72;
       if (action.effect === 'boost') this.boost = Math.min(7, this.boost + 3.8);
       else {
@@ -189,15 +195,15 @@ export class Run {
     this.best = Math.max(this.best, this.runner.distance);
     if (this.runner.distance >= SUMMIT - 0.04 && !this.stun && !this.falling) {
       this.hold = Math.min(HOLD_TIME, this.hold + dt);
-      if (this.hold >= HOLD_TIME) this.finish('win');
+      if (this.hold >= HOLD_TIME) this.finish();
     } else this.hold = 0;
     return action;
   }
 
-  private finish(result: 'win' | 'time') {
-    this.result = result;
+  private finish() {
+    this.result = 'win';
     this.goalDelay = 4.5;
-    if (result === 'win') this.wins++;
+    this.wins++;
   }
 
   private updateRunner(input: Input, dt: number) {

@@ -23,6 +23,7 @@ export type AudienceAction = {
   effect: DropKind | 'boost';
   name: string;
   avatar?: string;
+  count?: number;
 };
 
 export type ClimbMessage =

@@ -34,13 +34,24 @@ export class ClimbAudience {
         this.nextRock = now + 1450;
         effect = 'boulder';
         break;
+      case 'follow':
+        effect = 'hauler';
+        break;
       case 'like': {
         const accumulated = this.likes + event.count;
-        this.likes = accumulated % 50;
-        count = Math.min(2, Math.floor(accumulated / 50));
+        this.likes = accumulated % 10;
+        count = Math.floor(accumulated / 10);
         if (!count) return;
-        effect = 'boost';
-        break;
+        this.send({
+          type: 'action',
+          action: {
+            effect: 'boulder',
+            name: event.viewer.name,
+            avatar: event.viewer.avatar,
+            count,
+          },
+        });
+        return;
       }
       case 'gift': {
         // A processed partial streak can contain fewer units than the provider's cumulative count.

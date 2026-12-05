@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Run, HOLD_TIME, STEP, SUMMIT } from '../src/climb/Run';
+import { Run, summitStage, HOLD_TIME, STEP, SUMMIT } from '../src/climb/Run';
 
 const idle = { drive: 0, lateral: 0, jump: false };
 
@@ -51,14 +51,40 @@ test('staying at the summit scores a win and proceeds to the next run', () => {
   expect(run.runner.distance).toBe(0);
 });
 
-test('the audience queue is bounded, spaces drops and caps stacked boosts', () => {
+test('the audience queue coalesces bursts and spaces drops', () => {
   const run = new Run(() => 0.5);
   const boost = { name: 'Viewer', effect: 'boost' } as const;
   for (let i = 0; i < 12; i++) expect(run.offer(boost)).toBe(true);
-  expect(run.offer(boost)).toBe(false);
+  expect(run.offer(boost)).toBe(true);
   expect(run.step(idle)).toEqual(boost);
   expect(run.step(idle)).toBeUndefined();
   for (let i = 0; i < 165; i++) run.step(idle);
   expect(run.boost).toBeGreaterThan(3);
   expect(run.boost).toBeLessThanOrEqual(7);
+});
+
+test('the summit requires ten uninterrupted seconds and the climb has no timeout', () => {
+  const run = new Run(() => 0.99);
+  run.elapsed = 1000;
+  run.runner.distance = SUMMIT;
+  const drive = { ...idle, drive: 1 };
+  for (let tick = 0; tick < 400; tick++) run.step(drive);
+  expect(run.wins).toBe(0);
+  expect(summitStage(run.hold)).toBe(1);
+  run.runner.distance -= 2;
+  run.step(idle);
+  expect(run.hold).toBe(0);
+  run.runner.distance = SUMMIT;
+  run.props.length = 0;
+  for (let tick = 0; tick < 599; tick++) run.step(drive);
+  expect(run.wins).toBe(0);
+  for (let tick = 0; tick < 2; tick++) run.step(drive);
+  expect(run.wins).toBe(1);
+});
+test('batched likes release a separate rock for every earned drop', () => {
+  const run = new Run(() => 0.5);
+  run.offer({ effect: 'boulder', name: 'Viewer', count: 25 });
+  let drops = 0;
+  for (let i = 0; i < 60 * 22; i++) if (run.step(idle)) drops++;
+  expect(drops).toBe(25);
 });

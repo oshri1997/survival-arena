@@ -1,22 +1,15 @@
 import { expect, test } from '@playwright/test';
 
-test('Summit Rush renders a keyboard-playable 3D run and accepts practice drops', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 850, height: 720 });
+test('the runner climbs automatically with only the spectator HUD on screen', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/climb.html?demo=1');
   await expect(page.locator('#ramp canvas')).toBeVisible();
-  await expect(page.getByText('Reach the summit')).toBeVisible();
-  await expect(page.locator('#distance')).toHaveText('0 / 96 m');
-  await page.keyboard.down('w');
-  await expect(page.locator('#distance')).not.toHaveText('0 / 96 m');
-  await page.keyboard.up('w');
-  await page.getByText('Test effects').click();
-  await page.getByRole('button', { name: /Meteor/ }).click();
-  await expect(page.locator('#action-effect')).toHaveText('Meteor strike');
-  await expect(page.locator('#action-name')).toHaveText('Practice');
+  await expect(page.locator('#distance')).toHaveText(/^[1-9]\d* \/ 300 m$/);
+  await expect(page.locator('button,summary')).toHaveCount(0);
+  await expect(page.locator('#wins')).toHaveText('0');
+  await expect(page.locator('#hold')).toBeHidden();
+  await expect(page.locator('.audience')).toContainText('10 likes');
   expect(errors).toEqual([]);
 });
 
