@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { ground, incline, makeCanyon } from './Canyon';
 import { makeCourier, makeProps } from './Models';
-import { DROP_SPECS, STEP, SUMMIT, type FallingProp, type Impact, type Run } from './Run';
+import { DROP_SPECS, SUMMIT, type FallingProp, type Impact, type Run } from './Run';
 
 const ring = new T.RingGeometry(0.81, 1, 40);
 const markerFill = new T.CircleGeometry(0.82, 40);
@@ -56,7 +56,7 @@ export class ClimbView {
   private shake = 0;
   private time = 0;
   private stride = 0;
-  private stepDust = 0;
+  private lastX = 0;
   private lastDistance = 0;
   private slowFrames = 0;
   private lowQuality = false;
@@ -250,23 +250,21 @@ export class ClimbView {
 
   private renderProps(run: Run, alpha: number) {
     const activeIds = new Set<number>();
-    const lag = (1 - alpha) * STEP;
     this.flameLight.intensity = 0;
     for (const prop of run.props) {
       activeIds.add(prop.id);
       const view = this.propViews.get(prop.id) ?? this.addProp(prop);
-      const distance = prop.distance + prop.rollingSpeed * lag;
+      const x = T.MathUtils.lerp(prop.previous.x, prop.x, alpha);
+      const distance = T.MathUtils.lerp(prop.previous.distance, prop.distance, alpha);
+      const altitude = T.MathUtils.lerp(prop.previous.height, prop.height, alpha);
       const base = ground(distance);
-      const height =
-        prop.height +
-        (prop.height > 0 ? prop.dropSpeed * lag : 0) +
-        DROP_SPECS[prop.kind].height / 2;
-      const angle = prop.angle - (0.35 + prop.rollingSpeed / DROP_SPECS[prop.kind].radius) * lag;
-      view.mesh.position.set(prop.x, base + height, -distance);
+      const height = altitude + DROP_SPECS[prop.kind].height / 2;
+      const angle = T.MathUtils.lerp(prop.previous.angle, prop.angle, alpha);
+      view.mesh.position.set(x, base + height, -distance);
       if (prop.kind === 'hauler') {
-        const landingTilt = Math.min(1, prop.height / 4);
+        const landingTilt = Math.min(1, altitude / 4);
         view.mesh.rotation.set(
-          incline * 0.49 + landingTilt * 0.39,
+          incline + landingTilt * 0.39,
           Math.PI + prop.trackShift * 0.6,
           landingTilt * 0.3,
         );
@@ -277,21 +275,27 @@ export class ClimbView {
       if (view.flame) {
         view.flame.position.copy(view.mesh.position);
         const stretch = 0.93 + Math.sin(this.time * 19) * 0.13;
-        view.flame.scale.set(1, prop.height > 0 ? stretch : 0.57, 1);
+        view.flame.scale.set(1, altitude > 0 ? stretch : 0.57, 1);
         if (Math.abs(distance - run.runner.distance) < 15) {
           this.flameLight.position.copy(view.mesh.position);
           this.flameLight.intensity = 20 * stretch;
         }
       }
-      view.marker.visible = prop.height > 0;
+      view.marker.visible = true;
       if (view.marker.visible) {
-        view.marker.position.set(prop.x, base + 0.048, -prop.distance);
+        view.marker.position.set(x, base + 0.048, -distance);
+        const airborne = altitude > 0;
+        view.marker.children[0].visible = airborne;
+        const fill = (view.marker.children[1] as T.Mesh).material as T.MeshBasicMaterial;
+        fill.color.setHex(airborne ? (prop.kind === 'meteor' ? 0xff4a57 : 0xffac45) : 0x231d2a);
+        fill.opacity = airborne ? 0.22 : 0.28;
+        view.marker.scale.setScalar(airborne ? 1 + Math.min(altitude, 8) * 0.07 : 0.88);
         const throb = this.reducedMotion ? 0.2 : 0.23 * Math.sin(this.time * 11);
         const mat = (view.marker.children[0] as T.Mesh).material as T.MeshBasicMaterial;
         mat.opacity = 0.74 + throb;
       }
       if (!view.label) continue;
-      projection.set(prop.x, base + height + 0.9, -distance).project(this.camera);
+      projection.set(x, base + height + 0.9, -distance).project(this.camera);
       const canSee =
         projection.z < 1 &&
         projection.z > 0 &&
@@ -376,9 +380,13 @@ export class ClimbView {
     const distance = runner.distance;
     const y = ground(distance);
     const running = Math.min(1, (Math.abs(runner.speed) + Math.abs(runner.side) * 0.6) / 6.3);
-    this.stride += dt * (4 + running * 12);
+    const travel = Math.hypot(distance - this.lastDistance, runner.x - this.lastX);
+    this.lastX = runner.x;
+    const lastStep = Math.floor(this.stride / Math.PI);
+    if (!run.falling && !run.stun && runner.height < 0.12 && travel < 1)
+      this.stride += travel * 4.1;
     const jump = runner.height > 0.12;
-    const { root, body, hood, arms, legs, plumes, scarf } = this.courier;
+    const { root, body, hood, arms, legs, knees, boots, plumes, scarf } = this.courier;
     root.position.set(runner.x, y + runner.height, -distance);
     root.rotation.y = T.MathUtils.damp(
       root.rotation.y,
@@ -392,12 +400,12 @@ export class ClimbView {
     body.position.y = T.MathUtils.damp(body.position.y, bob, 28, dt);
     body.rotation.x = T.MathUtils.damp(
       body.rotation.x,
-      run.stun ? -0.46 : run.falling ? 0.65 : 0.06 + running * 0.24,
+      run.stun ? 0.33 : run.falling ? 0.22 : -0.04 - running * 0.13,
       13,
       dt,
     );
-    body.rotation.z = T.MathUtils.damp(
-      body.rotation.z,
+    root.rotation.z = T.MathUtils.damp(
+      root.rotation.z,
       run.falling ? -Math.sign(runner.side) * (1 - run.falling / 0.92) * 3.8 : -runner.side * 0.065,
       17,
       dt,
@@ -406,13 +414,23 @@ export class ClimbView {
     hood.rotation.x = -body.rotation.x * 0.47;
     hood.rotation.y = Math.sin(this.time * 1.5) * (1 - running) * 0.12;
     for (const [index, limb] of legs.entries()) {
-      const cycle = Math.sin(this.stride + index * Math.PI);
+      const phase = this.stride + index * Math.PI;
+      const cycle = Math.cos(phase);
+      const swing = Math.max(0, -Math.sin(phase));
+      const forward = jump ? (index ? -0.17 : 0.24) : cycle * running * 0.24;
+      const lift = jump ? (index ? 0.1 : 0.23) : swing * swing * 0.2 * running;
+      // Solve hip and knee together so the stance boot follows the inclined deck.
+      const ankleDrop = 0.65 - 0.065 - forward * Math.tan(incline) - lift;
+      const bend = Math.acos(Math.min(1, Math.hypot(ankleDrop, forward) / 0.62));
       limb.rotation.x = T.MathUtils.damp(
         limb.rotation.x,
-        jump ? (index === 0 ? 0.55 : -0.3) : cycle * 0.85 * running,
-        30,
+        Math.atan2(forward, ankleDrop) + bend,
+        36,
         dt,
       );
+      knees[index].rotation.x = T.MathUtils.damp(knees[index].rotation.x, -2 * bend, 36, dt);
+      boots[index].rotation.x =
+        incline - limb.rotation.x - knees[index].rotation.x + swing * running * 0.27;
       arms[index].rotation.x = T.MathUtils.damp(
         arms[index].rotation.x,
         jump ? -0.87 : -cycle * 0.76 * running,
@@ -431,11 +449,15 @@ export class ClimbView {
       if (close && !this.reducedMotion)
         this.shake = Math.min(0.32, this.shake + impact.strength * 0.17);
     }
-    this.stepDust -= dt;
-    if (running > 0.45 && !jump && !run.falling && this.stepDust < 0) {
-      this.stepDust = 0.13;
+    const step = Math.floor(this.stride / Math.PI);
+    if (step !== lastStep && running > 0.45 && !jump && !run.falling) {
       this.addSparks(
-        { x: runner.x, distance: distance - 0.15, strength: 0.23, kind: 'barrel' },
+        {
+          x: runner.x + (step % 2 ? 0.25 : -0.25),
+          distance: distance + 0.2,
+          strength: 0.23,
+          kind: 'barrel',
+        },
         3,
         true,
       );

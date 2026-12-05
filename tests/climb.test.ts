@@ -13,6 +13,11 @@ test('a falling hauler stuns and pushes the runner down the ramp', () => {
   run.step({ ...idle, drive: 1 });
   expect(run.stun).toBeGreaterThan(0);
   expect(run.impacts).toHaveLength(2);
+  expect(prop.previous.height).toBe(0.1);
+  expect(prop.height).toBe(0);
+  run.step(idle);
+  expect(prop.previous.distance).toBe(55);
+  expect(prop.distance).toBeLessThan(prop.previous.distance);
   for (let i = 0; i < 28; i++) run.step(idle);
   expect(run.runner.distance).toBeLessThan(51);
 });

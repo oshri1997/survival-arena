@@ -128,6 +128,11 @@ export function makeCanyon(scene: T.Scene) {
       put(lane * 3.41, -0.123, z, 3.39, 0.2, interval * 1.071, tint[(i + lane + 2) % tint.length]);
     }
     for (const side of [-1, 1]) {
+      // Recessed shoulder drains give the eye a steady reference for uphill speed.
+      put(side * 4.33, 0.001, z, 0.34, 0.024, 2.9, dark);
+      for (let slot = -2; slot <= 2; slot++) {
+        put(side * 4.33, 0.023, z + slot * 0.49, 0.32, 0.024, 0.09, steel);
+      }
       put(side * 1.705, 0.002, z, 0.075, 0.025, 1.45, pale);
       put(side * (HALF_TRACK + 0.085), 0.075, z, 0.32, 0.29, interval * 1.069, steel);
       put(side * (HALF_TRACK - 0.255), 0.0, z, 0.105, 0.032, interval * 1.069, stripe);

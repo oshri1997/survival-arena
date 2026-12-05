@@ -26,6 +26,7 @@ export interface FallingProp {
   dropSpeed: number;
   rollingSpeed: number;
   angle: number;
+  previous: { x: number; distance: number; height: number; angle: number };
   trackShift: number;
   touched: boolean;
   source?: AudienceAction;
@@ -93,15 +94,20 @@ export class Run {
 
   drop(kind: DropKind, x: number, distance: number, source?: AudienceAction) {
     if (this.props.length >= 22) return;
+    const startX = clamp(x, -3.8, 3.8);
+    const startDistance = Math.min(distance, SUMMIT + 11);
+    const height = 6 + this.random() * 2;
+    const angle = this.random() * Math.PI;
     this.props.push({
       id: ++this.nextProp,
       kind,
-      x: clamp(x, -3.8, 3.8),
-      distance: Math.min(distance, SUMMIT + 11),
-      height: 6 + this.random() * 2,
+      x: startX,
+      distance: startDistance,
+      height,
       dropSpeed: 0,
       rollingSpeed: 0,
-      angle: this.random() * Math.PI,
+      angle,
+      previous: { x: startX, distance: startDistance, height, angle },
       trackShift: (this.random() - 0.5) * 0.5,
       touched: false,
       source,
@@ -226,6 +232,10 @@ export class Run {
     const runner = this.runner;
     for (let i = this.props.length - 1; i >= 0; i--) {
       const prop = this.props[i];
+      prop.previous.x = prop.x;
+      prop.previous.distance = prop.distance;
+      prop.previous.height = prop.height;
+      prop.previous.angle = prop.angle;
       const spec = DROP_SPECS[prop.kind];
       if (prop.height > 0) {
         prop.dropSpeed += 21 * dt;

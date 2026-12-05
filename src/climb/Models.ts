@@ -123,17 +123,29 @@ export function makeCourier() {
     ellipsoid(joint, trim, side * 0.08, -0.382, -0.012, 0.133, 0.112, 0.126);
     return joint;
   });
+  const knees: T.Group[] = [];
+  const boots: T.Group[] = [];
   const legs = [-1, 1].map((side) => {
     const joint = new T.Group();
     joint.position.set(side * 0.252, 0.65, 0.035);
-    body.add(joint);
-    ellipsoid(joint, suit, 0, -0.152, 0, 0.161, 0.245, 0.156);
-    ellipsoid(joint, sole, 0, -0.46, -0.083, 0.194, 0.154, 0.263);
-    ellipsoid(joint, trim, 0, -0.44, -0.183, 0.184, 0.136, 0.18);
-    ellipsoid(joint, ink, 0, -0.557, -0.093, 0.192, 0.064, 0.255);
+    root.add(joint);
+    const knee = new T.Group();
+    knee.position.y = -0.31;
+    joint.add(knee);
+    knees.push(knee);
+    const boot = new T.Group();
+    boot.position.y = -0.31;
+    knee.add(boot);
+    boots.push(boot);
+    ellipsoid(joint, suit, 0, -0.14, 0, 0.154, 0.21, 0.157);
+    ellipsoid(knee, ink, 0, -0.095, 0, 0.119, 0.18, 0.125);
+    ellipsoid(knee, trim, 0, 0, -0.093, 0.112, 0.084, 0.063);
+    ellipsoid(boot, sole, 0, 0.06, -0.058, 0.176, 0.109, 0.23);
+    ellipsoid(boot, trim, 0, 0.08, -0.153, 0.165, 0.086, 0.132);
+    ellipsoid(boot, ink, 0, -0.011, -0.074, 0.175, 0.043, 0.221);
     return joint;
   });
-  return { root, body, hood, arms, legs, plumes, scarf };
+  return { root, body, hood, arms, legs, knees, boots, plumes, scarf };
 }
 
 export function makeProps(): Record<DropKind, T.Group> {
