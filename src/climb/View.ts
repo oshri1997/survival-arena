@@ -58,6 +58,8 @@ export class ClimbView {
   private stride = 0;
   private stepDust = 0;
   private lastDistance = 0;
+  private slowFrames = 0;
+  private lowQuality = false;
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(
@@ -170,7 +172,7 @@ export class ClimbView {
     this.height = this.host.clientHeight;
     if (this.width === 0 || this.height === 0) return;
     this.camera.aspect = this.width / this.height;
-    this.camera.fov = this.camera.aspect < 0.85 ? 55 : 46;
+    this.camera.fov = this.camera.aspect < 0.85 ? 55 : 50;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height, false);
   }
@@ -354,6 +356,15 @@ export class ClimbView {
   }
 
   draw(run: Run, previous: Run['runner'], alpha: number, dt: number) {
+    if (this.time > 0.8 && !this.lowQuality && !document.hidden) {
+      this.slowFrames = dt > 0.038 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 2);
+      if (this.slowFrames >= 12) {
+        this.lowQuality = true;
+        this.renderer.setPixelRatio(Math.min(devicePixelRatio, 0.9));
+        this.renderer.shadowMap.enabled = false;
+        this.lights.castShadow = false;
+      }
+    }
     this.time += dt;
     const runner = this.pose;
     runner.x = T.MathUtils.lerp(previous.x, run.runner.x, alpha);
