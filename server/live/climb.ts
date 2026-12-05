@@ -8,7 +8,6 @@ type Receipt = EventResult & { duplicate: boolean };
 export class ClimbAudience {
   private roomId?: string;
   private likes = 0;
-  private nextRock = 0;
 
   constructor(private readonly send: (message: ClimbMessage) => void) {}
 
@@ -16,7 +15,7 @@ export class ClimbAudience {
     if (this.roomId === roomId) return;
     if (this.roomId && roomId) this.send({ type: 'status', live: false });
     this.roomId = roomId;
-    this.likes = this.nextRock = 0;
+    this.likes = 0;
     this.send(this.status());
   }
 
@@ -24,16 +23,11 @@ export class ClimbAudience {
     return { type: 'status', live: Boolean(this.roomId) };
   }
 
-  accept(event: LiveEvent, binding: LiveBinding, result: Receipt, now = Date.now()) {
+  accept(event: LiveEvent, binding: LiveBinding, result: Receipt) {
     if (!result.accepted || result.duplicate || event.roomId !== this.roomId) return;
     let effect: AudienceAction['effect'];
     let count = 1;
     switch (event.type) {
-      case 'chat':
-        if (event.message.trim().toLowerCase() !== 'rock' || now < this.nextRock) return;
-        this.nextRock = now + 1450;
-        effect = 'boulder';
-        break;
       case 'follow':
         effect = 'hauler';
         break;

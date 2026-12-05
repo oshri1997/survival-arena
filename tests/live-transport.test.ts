@@ -422,7 +422,7 @@ test('temporary HTTP processing failures return retryable 503 without leaking er
   expect(app.store.diagnostics().gifts).toHaveLength(1);
 });
 
-test('a verified TikTok room relays chat, likes and deduplicated gift increments to Summit Rush', async () => {
+test('Summit Rush relays likes, follows and gift increments while ignoring chat commands', async () => {
   const { app, provider, connector, url } = await setup();
   const { WebSocket } = await import('ws');
   const messages: import('../src/climb/contracts').ClimbMessage[] = [];
@@ -450,7 +450,7 @@ test('a verified TikTok room relays chat, likes and deduplicated gift increments
   send(
     { type: 'room.status', data: { state: 'connected', roomId: 'room-1' } },
     event('WebcastChatMessage', 'rock', { content: 'ROCK' }),
-    event('WebcastChatMessage', 'room-other', { content: 'ROCK' }, 'room-other'),
+    event('WebcastChatMessage', 'hebrew-rock', { content: 'אבן' }),
     likes,
     likes,
     event('WebcastLikeMessage', 'l2', { count: 25 }),
@@ -464,7 +464,6 @@ test('a verified TikTok room relays chat, likes and deduplicated gift increments
     expect(messages).toEqual([
       { type: 'status', live: false },
       { type: 'status', live: true },
-      { type: 'action', action: { name: 'Viewer', effect: 'boulder' } },
       { type: 'action', action: { name: 'Viewer', effect: 'boulder', count: 2 } },
       { type: 'action', action: { name: 'Viewer', effect: 'boulder', count: 3 } },
       { type: 'action', action: { name: 'Viewer', effect: 'hauler' } },
