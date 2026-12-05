@@ -421,3 +421,54 @@ test('temporary HTTP processing failures return retryable 503 without leaking er
   ).toMatchObject({ accepted: true, duplicate: true, status: 'cosmetic' });
   expect(app.store.diagnostics().gifts).toHaveLength(1);
 });
+
+test('a verified TikTok room relays chat, likes and deduplicated gift increments to Summit Rush', async () => {
+  const { app, provider, connector, url } = await setup();
+  const { WebSocket } = await import('ws');
+  const messages: import('../src/climb/contracts').ClimbMessage[] = [];
+  const feed = new WebSocket(
+    url.replace(/^http/, 'ws').replace('/api/teams/', '/api/climb/socket'),
+  );
+  feed.on('message', (payload) => messages.push(JSON.parse(String(payload))));
+  cleanup.push(() => feed.terminate());
+  await vi.waitFor(() => expect(messages).toEqual([{ type: 'status', live: false }]));
+
+  const connection = once(provider, 'connection');
+  connector.start();
+  const [socket] = (await connection) as [WebSocket];
+  const send = (...frames: unknown[]) => socket.send(JSON.stringify({ messages: frames }));
+  const gift = (id: string, count: number, recipient = 'host') =>
+    event('WebcastGiftMessage', id, {
+      giftId: '5879',
+      repeatCount: count,
+      repeatEnd: count === 2 ? 1 : 0,
+      groupId: 'streak',
+      toUser: { id: recipient },
+      gift: { name: 'Doughnut', type: 1 },
+    });
+  const likes = event('WebcastLikeMessage', 'l1', { count: 25 });
+  send(
+    { type: 'room.status', data: { state: 'connected', roomId: 'room-1' } },
+    event('WebcastChatMessage', 'rock', { content: 'ROCK' }),
+    event('WebcastChatMessage', 'room-other', { content: 'ROCK' }, 'room-other'),
+    likes,
+    likes,
+    event('WebcastLikeMessage', 'l2', { count: 25 }),
+    gift('gift-initial', 1),
+    gift('gift-repeat', 1),
+    gift('gift-foreign-recipient', 2, 'another-host'),
+    gift('gift-final', 2),
+  );
+  await vi.waitFor(() =>
+    expect(messages).toEqual([
+      { type: 'status', live: false },
+      { type: 'status', live: true },
+      ...['boulder', 'boost', 'hauler', 'hauler'].map((effect) => ({
+        type: 'action',
+        action: { name: 'Viewer', effect },
+      })),
+    ]),
+  );
+  app.live.status({ state: 'ended', attempt: 0, invalid: 0, ignored: 0, giftsEnabled: true });
+  await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: 'status', live: false }));
+});

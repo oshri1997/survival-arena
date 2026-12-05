@@ -145,3 +145,13 @@ Put a TLS reverse proxy in front and forward `/api/teams/socket` upgrades. Node 
 One server process owns one arena. Do not horizontally replicate it against a shared SQLite file. Up to 100 viewer sockets are allowed; these are browser sources/control displays, not a socket per person watching the TikTok video. Large streams need provider aggregation, external observability, backups and load testing. This version does not include horizontal scaling or an operator account recovery system. Physical iPhone Safari and long-duration/device FPS profiling remain manual validation.
 
 Tests cover movement/combat fairness, all gifts, round results/restart, pause, caps, input validation, durable deduplication after reopening storage, event/admin authorization, logout, read-only sockets, multi-client synchronization, viewer identity, mobile layout, safe names and cross-browser admin effects. Run `npm run build`, `npm test`, `npm run test:e2e`, `npm run format:check`. Playwright covers Chromium and iPhone-emulated WebKit, not physical hardware.
+
+## Summit Rush
+
+Open `/climb.html` for the original Three.js climbing mode. Run uphill with WASD or the arrow keys, jump with Space, and stay at the summit for four seconds. A hit knocks the runner downhill and falling over the edge takes the runner back to the bottom. Press R to restart, T to toggle Auto-run, or keys 1–4 to simulate a boulder, hauler, meteor or boost. Use `?demo=1` for a local rehearsal with the live socket disabled.
+
+For a desktop stream, open the game in Chrome or Edge and add that window to TikTok LIVE Studio or OBS using Window Capture. Use `?broadcast=1&auto=1` to show the viewer layout and start autoplay. The normal route includes the streamer controls and allows keyboard play. The browser must support WebGL 2. The run, controls and effects belong to the captured game window.
+
+The existing Euler Stream collector supplies chat, likes and gifts to a read-only `/api/climb/socket` connection. The browser runs the climb locally. The server validates the room and gift recipient and deduplicates events before forwarding game actions. Type `ROCK` to send a boulder. Each 50 combined likes activates a boost. Rose, Doughnut and Galaxy drop a barrel, hauler and meteor respectively. Gift streak deltas fan out to a maximum of three drops in one delivered event. The runtime spaces audience actions and caps pending effects during bursts.
+
+Live events require the existing server-only `TIKTOK_USERNAME` and `EULER_API_KEY`, plus `TIKTOK_CREATOR_ID` for gifts. The in-game LIVE badge appears when the server verifies the room. Real-account rehearsal still requires a live broadcast. The browser does not send comments to TikTok.

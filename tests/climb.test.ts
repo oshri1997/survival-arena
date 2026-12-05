@@ -1,0 +1,59 @@
+import { expect, test } from 'vitest';
+import { Run, HOLD_TIME, STEP, SUMMIT } from '../src/climb/Run';
+
+const idle = { drive: 0, lateral: 0, jump: false };
+
+test('a falling hauler stuns and pushes the runner down the ramp', () => {
+  const run = new Run(() => 0.5);
+  run.runner.distance = 55;
+  run.drop('hauler', 0, 55);
+  const prop = run.props[0];
+  prop.height = 0.1;
+  prop.dropSpeed = 10;
+  run.step({ ...idle, drive: 1 });
+  expect(run.stun).toBeGreaterThan(0);
+  expect(run.impacts).toHaveLength(2);
+  for (let i = 0; i < 28; i++) run.step(idle);
+  expect(run.runner.distance).toBeLessThan(51);
+});
+
+test('a jump clears a grounded barrel, and going over the edge resets to the start', () => {
+  const run = new Run(() => 0.5);
+  run.runner.distance = 35;
+  run.runner.height = 1.8;
+  run.drop('barrel', 0, 35);
+  run.props[0].height = 0;
+  run.step({ ...idle, lateral: 1 });
+  expect(run.stun).toBe(0);
+  for (let i = 0; i < 130; i++) run.step({ ...idle, lateral: run.falling ? 0 : 1 });
+  expect(run.falls).toBe(1);
+  expect(run.runner.distance).toBe(0);
+});
+
+test('staying at the summit scores a win and proceeds to the next run', () => {
+  const run = new Run(() => 0.5);
+  run.runner.distance = SUMMIT;
+  run.step({ ...idle, drive: 1 });
+  run.hold = HOLD_TIME - STEP / 2;
+  run.step(idle);
+  expect(run.result).toBe('win');
+  expect(run.wins).toBe(1);
+  expect(run.best).toBe(SUMMIT);
+  for (let i = 0; i < 280; i++) run.step(idle);
+  expect(run.round).toBe(2);
+  expect(run.result).toBeUndefined();
+  expect(run.wins).toBe(1);
+  expect(run.runner.distance).toBe(0);
+});
+
+test('the audience queue is bounded, spaces drops and caps stacked boosts', () => {
+  const run = new Run(() => 0.5);
+  const boost = { name: 'Viewer', effect: 'boost' } as const;
+  for (let i = 0; i < 12; i++) expect(run.offer(boost)).toBe(true);
+  expect(run.offer(boost)).toBe(false);
+  expect(run.step(idle)).toEqual(boost);
+  expect(run.step(idle)).toBeUndefined();
+  for (let i = 0; i < 165; i++) run.step(idle);
+  expect(run.boost).toBeGreaterThan(3);
+  expect(run.boost).toBeLessThanOrEqual(7);
+});

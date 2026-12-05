@@ -1,0 +1,273 @@
+import type { AudienceAction, DropKind } from './contracts';
+
+export const SUMMIT = 96;
+export const HALF_TRACK = 5.15;
+export const ROUND_TIME = 75;
+export const HOLD_TIME = 4;
+export const STEP = 1 / 60;
+export const DROP_SPECS = {
+  barrel: { radius: 0.64, width: 0.57, impulse: 9, height: 0.95 },
+  boulder: { radius: 0.98, width: 0.93, impulse: 12, height: 1.6 },
+  hauler: { radius: 1.62, width: 1.32, impulse: 17, height: 1.75 },
+  meteor: { radius: 1.24, width: 1.22, impulse: 19, height: 2 },
+} as const;
+
+export interface Input {
+  lateral: number;
+  drive: number;
+  jump: boolean;
+}
+export interface FallingProp {
+  id: number;
+  kind: DropKind;
+  x: number;
+  distance: number;
+  height: number;
+  dropSpeed: number;
+  rollingSpeed: number;
+  angle: number;
+  trackShift: number;
+  touched: boolean;
+  source?: AudienceAction;
+}
+export interface Impact {
+  x: number;
+  distance: number;
+  strength: number;
+  kind: DropKind | 'fall';
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const approach = (value: number, target: number, acceleration: number) =>
+  value + clamp(target - value, -acceleration, acceleration);
+
+export class Run {
+  readonly props: FallingProp[] = [];
+  readonly impacts: Impact[] = [];
+  readonly runner = { x: 0, distance: 0, height: 0, speed: 0, side: 0, jumpSpeed: 0 };
+  remaining = ROUND_TIME;
+  hold = 0;
+  wins = 0;
+  falls = 0;
+  best = 0;
+  round = 1;
+  elapsed = 0;
+  boost = 0;
+  stun = 0;
+  falling = 0;
+  result: 'win' | 'time' | undefined;
+  private goalDelay = 0;
+  private nextHazard = 2;
+  private nextProp = 0;
+  private audienceDelay = 0;
+  private activity = false;
+  private readonly queue: AudienceAction[] = [];
+
+  constructor(private readonly random: () => number = Math.random) {}
+
+  restart() {
+    this.round++;
+    this.remaining = ROUND_TIME;
+    this.hold = this.elapsed = this.goalDelay = this.boost = this.stun = this.falling = 0;
+    this.nextHazard = 2;
+    this.audienceDelay = 0;
+    this.activity = false;
+    this.result = undefined;
+    this.props.length = this.impacts.length = 0;
+    this.resetRunner();
+  }
+
+  private resetRunner() {
+    Object.assign(this.runner, { x: 0, distance: 0, height: 0, speed: 0, side: 0, jumpSpeed: 0 });
+  }
+
+  offer(action: AudienceAction) {
+    if (this.queue.length >= 12) return false;
+    this.queue.push(action);
+    return true;
+  }
+
+  clearAudience() {
+    this.queue.length = 0;
+  }
+
+  drop(kind: DropKind, x: number, distance: number, source?: AudienceAction) {
+    if (this.props.length >= 22) return;
+    this.props.push({
+      id: ++this.nextProp,
+      kind,
+      x: clamp(x, -3.8, 3.8),
+      distance: Math.min(distance, SUMMIT + 11),
+      height: 6 + this.random() * 2,
+      dropSpeed: 0,
+      rollingSpeed: 0,
+      angle: this.random() * Math.PI,
+      trackShift: (this.random() - 0.5) * 0.5,
+      touched: false,
+      source,
+    });
+  }
+
+  autoInput(): Input {
+    if (this.falling || this.stun) return { drive: 0, lateral: 0, jump: false };
+    const { x, distance, speed } = this.runner;
+    const lanes = [-3.5, -1.7, 0, 1.7, 3.5];
+    const threats = this.props.filter(
+      (prop) => !prop.touched && prop.distance >= distance - 1 && prop.distance <= distance + 12,
+    );
+    const cost = (lane: number) =>
+      Math.abs(lane - x) * 0.38 +
+      Math.abs(lane) * 0.21 +
+      threats.reduce((sum, prop) => {
+        const dt = Math.max(0, prop.distance - distance) / Math.max(3, speed + prop.rollingSpeed);
+        const separation = Math.abs(lane - prop.x - prop.trackShift * dt);
+        return (
+          sum + (Math.max(0, DROP_SPECS[prop.kind].width + 1.1 - separation) * 5) / (dt + 0.65)
+        );
+      }, 0);
+    const target = lanes.reduce((best, lane) => (cost(lane) < cost(best) ? lane : best));
+    const jump = threats.some(
+      (prop) =>
+        prop.height < 1.3 &&
+        Math.abs(prop.x - x) < DROP_SPECS[prop.kind].width + 0.5 &&
+        prop.distance - distance < 2.8,
+    );
+    return { drive: 1, lateral: clamp((target - x) * 1.4, -1, 1), jump };
+  }
+
+  step(input: Input, dt = STEP): AudienceAction | undefined {
+    if (this.result) {
+      this.goalDelay -= dt;
+      if (this.goalDelay <= 0) this.restart();
+      return;
+    }
+    if (!this.activity) {
+      this.activity = Boolean(input.drive || input.lateral || input.jump || this.queue.length);
+      if (!this.activity) return;
+    }
+    this.elapsed += dt;
+    this.remaining = Math.max(0, this.remaining - dt);
+    if (this.remaining === 0) {
+      this.finish('time');
+      return;
+    }
+    this.boost = Math.max(0, this.boost - dt);
+    this.stun = Math.max(0, this.stun - dt);
+    this.updateRunner(input, dt);
+    this.nextHazard -= dt;
+    if (this.nextHazard <= 0) {
+      this.nextHazard = Math.max(1.8, 3.65 - this.runner.distance * 0.014) + this.random() * 0.65;
+      this.drop(
+        this.random() < 0.52 ? 'barrel' : 'boulder',
+        this.random() * 7.2 - 3.6,
+        this.runner.distance + 12,
+      );
+    }
+    this.audienceDelay -= dt;
+    let action: AudienceAction | undefined;
+    if (this.audienceDelay <= 0 && this.queue.length) {
+      action = this.queue.shift()!;
+      this.audienceDelay = 0.72;
+      if (action.effect === 'boost') this.boost = Math.min(7, this.boost + 3.8);
+      else {
+        const offset = (this.random() - 0.5) * (action.effect === 'meteor' ? 2.6 : 4.1);
+        this.drop(
+          action.effect,
+          this.runner.x + offset,
+          this.runner.distance + 8 + this.random() * 4,
+          action,
+        );
+      }
+    }
+    this.updateProps(dt);
+    this.best = Math.max(this.best, this.runner.distance);
+    if (this.runner.distance >= SUMMIT - 0.04 && !this.stun && !this.falling) {
+      this.hold = Math.min(HOLD_TIME, this.hold + dt);
+      if (this.hold >= HOLD_TIME) this.finish('win');
+    } else this.hold = 0;
+    return action;
+  }
+
+  private finish(result: 'win' | 'time') {
+    this.result = result;
+    this.goalDelay = 4.5;
+    if (result === 'win') this.wins++;
+  }
+
+  private updateRunner(input: Input, dt: number) {
+    const runner = this.runner;
+    if (this.falling > 0) {
+      this.falling = Math.max(0, this.falling - dt);
+      runner.height -= (7 + (1 - this.falling) * 12) * dt;
+      runner.x += runner.side * dt;
+      if (this.falling === 0) this.resetRunner();
+      return;
+    }
+    if (this.stun === 0) {
+      runner.speed = approach(runner.speed, input.drive * (this.boost > 0 ? 10 : 6.3), 22 * dt);
+      runner.side = approach(runner.side, input.lateral * 5.2, 32 * dt);
+    } else runner.speed = approach(runner.speed, 0, 9 * dt);
+    if (input.jump && runner.height === 0 && this.stun === 0) runner.jumpSpeed = 7.3;
+    runner.jumpSpeed -= 17 * dt;
+    runner.height = Math.max(0, runner.height + runner.jumpSpeed * dt);
+    if (runner.height === 0) runner.jumpSpeed = 0;
+    runner.distance = clamp(runner.distance + runner.speed * dt, 0, SUMMIT);
+    runner.x += runner.side * dt;
+    if (Math.abs(runner.x) >= HALF_TRACK + 0.1) {
+      this.falls++;
+      this.falling = 0.92;
+      this.stun = 0;
+      this.hold = 0;
+      this.impacts.push({ x: runner.x, distance: runner.distance, strength: 0.85, kind: 'fall' });
+    }
+  }
+
+  private updateProps(dt: number) {
+    const runner = this.runner;
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const prop = this.props[i];
+      const spec = DROP_SPECS[prop.kind];
+      if (prop.height > 0) {
+        prop.dropSpeed += 21 * dt;
+        prop.height = Math.max(0, prop.height - prop.dropSpeed * dt);
+        if (prop.height === 0)
+          this.impacts.push({
+            x: prop.x,
+            distance: prop.distance,
+            strength: spec.impulse / 26,
+            kind: prop.kind,
+          });
+      } else {
+        prop.rollingSpeed = Math.min(12, prop.rollingSpeed + 6.4 * dt);
+        prop.distance -= prop.rollingSpeed * dt;
+        prop.x += prop.trackShift * dt;
+      }
+      prop.angle += (0.35 + prop.rollingSpeed / spec.radius) * dt;
+      if (prop.distance < -8 || Math.abs(prop.x) > HALF_TRACK + 1) {
+        this.props.splice(i, 1);
+        continue;
+      }
+      if (
+        !prop.touched &&
+        !this.falling &&
+        prop.height < runner.height + 1.1 &&
+        runner.height < prop.height + spec.height &&
+        Math.abs(prop.distance - runner.distance) < spec.radius + 0.55 &&
+        Math.abs(prop.x - runner.x) < spec.width + 0.45
+      ) {
+        prop.touched = true;
+        runner.speed = -spec.impulse * (this.boost > 0 ? 0.63 : 1);
+        runner.side = (runner.x >= prop.x ? 1 : -1) * spec.impulse * 0.2;
+        runner.jumpSpeed = 2.3 + spec.impulse * 0.08;
+        this.stun = 0.48 + spec.impulse * 0.013;
+        this.hold = 0;
+        this.impacts.push({
+          x: runner.x,
+          distance: runner.distance,
+          strength: spec.impulse / 15,
+          kind: prop.kind,
+        });
+      }
+    }
+  }
+}

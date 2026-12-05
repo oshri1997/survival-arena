@@ -14,7 +14,9 @@ import {
   type Viewer,
 } from '../src/teams/contracts';
 import { Store } from './store';
-import { liveEventSchema, mappingSchema, type LiveBinding } from './live/contracts';
+import { liveEventSchema, mappingSchema, type LiveBinding, type LiveEvent } from './live/contracts';
+import { CLIMB_SOCKET } from '../src/climb/contracts';
+import { ClimbAudience } from './live/climb';
 import type { ConnectorStatus } from './live/euler';
 
 interface ServerOptions {
@@ -84,6 +86,13 @@ export function createBattleServer(options: ServerOptions) {
   const sessions = new Map<string, number>();
   const limits = new Map<string, { count: number; until: number }>();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  const climbSockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  const climb = new ClimbAudience((event) => {
+    const message = JSON.stringify(event);
+    for (const client of climbSockets.clients)
+      if (client.readyState === WebSocket.OPEN && client.bufferedAmount < 64000)
+        client.send(message);
+  });
   let closed = false,
     nextSimulation = 4,
     last = Date.now(),
@@ -94,7 +103,13 @@ export function createBattleServer(options: ServerOptions) {
   let giftOverrides = store.featuredGiftOverrides();
   let clearedOffline = false;
   let liveStatus: Record<string, unknown> = { state: 'disabled' };
+  climb.bind(liveBinding?.roomId);
   const accept = (event: AudienceEvent) => store.ingest(battle, event);
+  const acceptLive = (event: LiveEvent, binding: LiveBinding) => {
+    const result = store.ingestLive(battle, event, binding);
+    climb.accept(event, binding, result);
+    return result;
+  };
   const addCrowd = (count: number) => {
     for (let i = 0; i < count; i++) {
       const index = battle.state.fighters.filter((f) => !f.temporary).length;
@@ -261,7 +276,7 @@ export function createBattleServer(options: ServerOptions) {
               respond(res, 400, { error: 'Invalid LIVE event' });
               return;
             }
-            const result = store.ingestLive(battle, parsed.data, liveBinding);
+            const result = acceptLive(parsed.data, liveBinding);
             respond(res, result.accepted ? 200 : 409, result);
             broadcast();
             return;
@@ -412,13 +427,19 @@ export function createBattleServer(options: ServerOptions) {
     }
   });
   server.on('upgrade', (req, socket, head) => {
-    if (req.url !== '/api/teams/socket' || !sameOrigin(req) || sockets.clients.size >= 100) {
+    const isClimb = req.url === CLIMB_SOCKET;
+    const server = isClimb ? climbSockets : sockets;
+    if (
+      (!isClimb && req.url !== '/api/teams/socket') ||
+      !sameOrigin(req) ||
+      server.clients.size >= (isClimb ? 24 : 100)
+    ) {
       socket.destroy();
       return;
     }
-    sockets.handleUpgrade(req, socket, head, (ws) => {
-      sockets.emit('connection', ws, req);
-      ws.send(JSON.stringify({ type: 'state', state: snapshot() }));
+    server.handleUpgrade(req, socket, head, (ws) => {
+      server.emit('connection', ws, req);
+      ws.send(JSON.stringify(isClimb ? climb.status() : { type: 'state', state: snapshot() }));
       ws.on('message', () => ws.close(1008, 'Viewer connections are read only'));
       ws.on('error', () => ws.terminate());
     });
@@ -458,7 +479,8 @@ export function createBattleServer(options: ServerOptions) {
     }
   }, 50);
   const heartbeat = setInterval(() => {
-    for (const client of sockets.clients) if (client.readyState === WebSocket.OPEN) client.ping();
+    for (const server of [sockets, climbSockets])
+      for (const client of server.clients) if (client.readyState === WebSocket.OPEN) client.ping();
   }, 20000);
   return {
     server,
@@ -469,6 +491,7 @@ export function createBattleServer(options: ServerOptions) {
         if (options.liveCollector && battle.state.liveRoomId !== binding.roomId)
           store.resetLive(battle, binding.roomId);
         liveBinding = binding;
+        climb.bind(binding.roomId);
         clearedOffline = false;
         broadcast();
       },
@@ -481,6 +504,7 @@ export function createBattleServer(options: ServerOptions) {
         )
           return;
         liveBinding = undefined;
+        climb.bind();
         try {
           store.resetLive(battle);
           clearedOffline = true;
@@ -489,9 +513,9 @@ export function createBattleServer(options: ServerOptions) {
         }
         broadcast();
       },
-      accept: (event: import('./live/contracts').LiveEvent) => {
+      accept: (event: LiveEvent) => {
         if (!liveBinding) throw new Error('LIVE room binding required');
-        const result = store.ingestLive(battle, event, liveBinding);
+        const result = acceptLive(event, liveBinding);
         broadcast();
         return result;
       },
@@ -501,14 +525,17 @@ export function createBattleServer(options: ServerOptions) {
       closed = true;
       clearInterval(timer);
       clearInterval(heartbeat);
-      for (const socket of sockets.clients) socket.close(1012, 'Server restarting');
+      for (const server of [sockets, climbSockets])
+        for (const socket of server.clients) socket.close(1012, 'Server restarting');
       const terminate = setTimeout(() => {
-        for (const socket of sockets.clients) socket.terminate();
+        for (const server of [sockets, climbSockets])
+          for (const socket of server.clients) socket.terminate();
       }, 1000);
       terminate.unref();
       store.save(battle.state);
       store.close();
       sockets.close();
+      climbSockets.close();
       if (server.listening)
         await new Promise<void>((resolveClose, reject) =>
           server.close((error) => (error ? reject(error) : resolveClose())),
