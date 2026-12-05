@@ -107,11 +107,11 @@ export function makeCourier() {
     ellipsoid(body, ink, x, 0.81, 0.57, 0.074, 0.13, 0.056);
     block(body, ivory, x, 0.74, 0.621, 0.065, 0.083, 0.025);
   }
-  const scarf = new T.Group();
-  scarf.position.set(-0.42, 1.423, 0.25);
-  body.add(scarf);
-  ellipsoid(scarf, trim, -0.13, -0.07, 0.08, 0.23, 0.085, 0.047).rotation.z = 0.31;
-  ellipsoid(scarf, rust, -0.3, -0.1, 0.13, 0.19, 0.067, 0.039).rotation.z = -0.18;
+  const tail = new T.Group();
+  tail.position.set(0, 0.68, 0.29);
+  body.add(tail);
+  ellipsoid(tail, rust, 0, -0.06, 0.16, 0.13, 0.12, 0.25).rotation.x = 0.3;
+  ellipsoid(tail, trim, 0, -0.15, 0.43, 0.083, 0.085, 0.18).rotation.x = 0.26;
 
   const arms = [-1, 1].map((side) => {
     const joint = new T.Group();
@@ -145,7 +145,7 @@ export function makeCourier() {
     ellipsoid(boot, ink, 0, -0.011, -0.074, 0.175, 0.043, 0.221);
     return joint;
   });
-  return { root, body, hood, arms, legs, knees, boots, plumes, scarf };
+  return { root, body, hood, arms, legs, knees, boots, plumes, tail };
 }
 
 export function makeProps(): Record<DropKind, T.Group> {
@@ -231,5 +231,80 @@ export function makeProps(): Record<DropKind, T.Group> {
     const core = attach(meteor, new T.IcosahedronGeometry(0.42, 0), led, x, y, z);
     core.scale.set(0.77, 1.1, 0.82);
   }
-  return { barrel, boulder, hauler, meteor };
+  function vehicle(
+    length: number,
+    width: number,
+    color: number,
+    kind: 'speeder' | 'bruiser' | 'tourbus' | 'tank' | 'bus',
+  ) {
+    const frame = new T.Group();
+    const enamel = paint(color, 0.38, 0.31);
+    const coach = kind === 'tourbus' || kind === 'bus';
+    block(frame, enamel, 0, -0.06, 0, width, coach ? 1.0 : 0.4, length);
+    if (coach) {
+      block(frame, glass, 0, 0.52, 0, width * 0.97, 0.53, length * 0.95);
+      block(frame, white, 0, 0.83, 0, width, 0.12, length);
+      for (let z = -length * 0.38; z < length * 0.45; z += 0.49)
+        block(frame, enamel, 0, 0.54, z, width, 0.55, 0.055);
+      for (const side of [-1, 1])
+        block(frame, white, (side * width) / 2, 0.04, 0, 0.03, 0.09, length * 0.91);
+    } else if (kind === 'tank') {
+      block(frame, enamel, 0, 0.33, 0, width * 0.64, 0.43, length * 0.58);
+      block(frame, iron, 0, 0.36, -length * 0.38, 0.14, 0.14, length * 0.54);
+      for (const side of [-1, 1])
+        block(frame, rubber, side * width * 0.43, -0.24, 0, width * 0.25, 0.51, length);
+    } else {
+      block(
+        frame,
+        glass,
+        0,
+        0.24,
+        0.06,
+        width * 0.72,
+        kind === 'bruiser' ? 0.58 : 0.32,
+        length * 0.46,
+      );
+      block(
+        frame,
+        enamel,
+        0,
+        kind === 'bruiser' ? 0.57 : 0.43,
+        0.06,
+        width * 0.75,
+        0.06,
+        length * 0.47,
+      );
+    }
+    for (const side of [-1, 1]) {
+      block(frame, blue, side * width * 0.34, 0.02, -length / 2, 0.25, 0.1, 0.05);
+      for (const z of [-length * 0.31, length * 0.31]) {
+        const wheel = new T.Group();
+        wheel.name = 'wheel';
+        wheel.position.set(side * width * 0.48, coach ? -0.55 : -0.24, z);
+        frame.add(wheel);
+        const radius = kind === 'bruiser' ? 0.44 : coach ? 0.34 : 0.24;
+        attach(
+          wheel,
+          new T.CylinderGeometry(radius, radius, 0.19, 14),
+          rubber,
+          0,
+          0,
+          0,
+        ).rotation.z = Math.PI / 2;
+        block(wheel, white, side * 0.103, 0, 0, 0.025, 0.08, radius);
+      }
+    }
+    return frame;
+  }
+  return {
+    barrel,
+    boulder,
+    hauler,
+    meteor,
+    speeder: vehicle(2.1, 1.35, 0xf75640, 'speeder'),
+    bruiser: vehicle(2.65, 1.8, 0x823fe3, 'bruiser'),
+    tourbus: vehicle(4, 1.9, 0xe47725, 'tourbus'),
+    tank: vehicle(3, 2.3, 0x618654, 'tank'),
+    bus: vehicle(3.7, 1.96, 0x259cad, 'bus'),
+  };
 }

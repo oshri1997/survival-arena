@@ -100,7 +100,7 @@ export function makeCanyon(scene: T.Scene) {
   const neon = radiant(0xffa04b, 0.65);
   const teal = radiant(0x72e8db, 0.28);
 
-  const staticBatches = new Map<T.Material, T.Mesh[]>();
+  const chunks = new Map<number, Map<T.Material, T.Mesh[]>>();
   const put = (
     x: number,
     y: number,
@@ -116,6 +116,9 @@ export function makeCanyon(scene: T.Scene) {
     mesh.scale.set(w, h, length);
     mesh.rotation.x = slope ? incline : 0;
     mesh.receiveShadow = true;
+    const index = Math.floor(distance / 144);
+    const staticBatches = chunks.get(index) ?? new Map<T.Material, T.Mesh[]>();
+    chunks.set(index, staticBatches);
     const batch = staticBatches.get(material) ?? [];
     batch.push(mesh);
     staticBatches.set(material, batch);
@@ -165,15 +168,16 @@ export function makeCanyon(scene: T.Scene) {
       }
     }
   }
-  for (const [material, pieces] of staticBatches) {
-    const mesh = new T.InstancedMesh(unit, material, pieces.length);
-    mesh.receiveShadow = true;
-    pieces.forEach((piece, i) => {
-      piece.updateMatrix();
-      mesh.setMatrixAt(i, piece.matrix);
-    });
-    scene.add(mesh);
-  }
+  for (const staticBatches of chunks.values())
+    for (const [material, pieces] of staticBatches) {
+      const mesh = new T.InstancedMesh(unit, material, pieces.length);
+      mesh.receiveShadow = true;
+      pieces.forEach((piece, i) => {
+        piece.updateMatrix();
+        mesh.setMatrixAt(i, piece.matrix);
+      });
+      scene.add(mesh);
+    }
 
   const material = surface(0x1d3449, 0.45, 0.37);
   const summit = new T.Group();

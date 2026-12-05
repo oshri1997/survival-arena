@@ -467,11 +467,38 @@ test('a verified TikTok room relays chat, likes and deduplicated gift increments
       { type: 'action', action: { name: 'Viewer', effect: 'boulder' } },
       { type: 'action', action: { name: 'Viewer', effect: 'boulder', count: 2 } },
       { type: 'action', action: { name: 'Viewer', effect: 'boulder', count: 3 } },
-      ...['hauler', 'hauler', 'hauler'].map((effect) => ({
+      { type: 'action', action: { name: 'Viewer', effect: 'hauler' } },
+      ...['hauler', 'hauler'].map((effect) => ({
         type: 'action',
-        action: { name: 'Viewer', effect },
+        action: { name: 'Viewer', effect, count: 150 },
       })),
     ]),
+  );
+  const otherGifts = [
+    ['7934', 'speeder', 100],
+    ['5487', 'bruiser', 15],
+    ['5655', 'tourbus', 30],
+    ['5658', 'tank', 50],
+    ['6104', 'bus', 200],
+  ] as const;
+  send(
+    ...otherGifts.map(([giftId]) =>
+      event('WebcastGiftMessage', 'summit-' + giftId, {
+        giftId,
+        repeatCount: 1,
+        repeatEnd: 1,
+        toUser: { id: 'host' },
+        gift: { name: 'Gift', type: 0 },
+      }),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(messages.slice(-5)).toEqual(
+      otherGifts.map(([, effect, count]) => ({
+        type: 'action',
+        action: { name: 'Viewer', effect, count },
+      })),
+    ),
   );
   app.live.status({ state: 'ended', attempt: 0, invalid: 0, ignored: 0, giftsEnabled: true });
   await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: 'status', live: false }));

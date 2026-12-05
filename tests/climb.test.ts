@@ -88,3 +88,15 @@ test('batched likes release a separate rock for every earned drop', () => {
   for (let i = 0; i < 60 * 22; i++) if (run.step(idle)) drops++;
   expect(drops).toBe(25);
 });
+
+test('a full unaided 3 km climb has no generated hazards or early win', () => {
+  const run = new Run();
+  for (let i = 0; i < 60 * 750; i++) {
+    run.step(run.autoInput());
+    if (run.props.length) throw Error('unattributed obstacle');
+  }
+  expect(run.wins).toBe(0);
+  expect(run.runner.distance).toBeGreaterThan(2990);
+  for (let i = 0; i < 60 * 11; i++) run.step(run.autoInput());
+  expect(run.wins).toBe(1);
+});

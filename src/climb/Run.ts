@@ -1,12 +1,17 @@
 import type { AudienceAction, DropKind } from './contracts';
 
-export const SUMMIT = 300;
+export const SUMMIT = 3000;
 export const HALF_TRACK = 5.15;
 export const HOLD_TIME = 10;
 // These are hold stages, not seconds remaining.
 export const summitStage = (hold: number) => (hold < 3 ? 3 : hold < 6 ? 2 : 1);
 export const STEP = 1 / 60;
 export const DROP_SPECS = {
+  speeder: { radius: 1.05, width: 0.76, impulse: 9, height: 0.85 },
+  bruiser: { radius: 1.35, width: 1.0, impulse: 13, height: 1.45 },
+  tourbus: { radius: 2.0, width: 1.03, impulse: 17, height: 1.9 },
+  tank: { radius: 1.65, width: 1.28, impulse: 20, height: 1.45 },
+  bus: { radius: 1.9, width: 1.08, impulse: 16, height: 1.75 },
   barrel: { radius: 0.64, width: 0.57, impulse: 9, height: 0.95 },
   boulder: { radius: 0.98, width: 0.93, impulse: 12, height: 1.6 },
   hauler: { radius: 1.62, width: 1.32, impulse: 17, height: 1.75 },
@@ -58,7 +63,6 @@ export class Run {
   falling = 0;
   result: 'win' | undefined;
   private goalDelay = 0;
-  private nextHazard = 2;
   private nextProp = 0;
   private audienceDelay = 0;
   private activity = false;
@@ -69,7 +73,6 @@ export class Run {
   restart() {
     this.round++;
     this.hold = this.elapsed = this.goalDelay = this.boost = this.stun = this.falling = 0;
-    this.nextHazard = 2;
     this.audienceDelay = 0;
     this.activity = false;
     this.result = undefined;
@@ -83,13 +86,14 @@ export class Run {
 
   offer(action: AudienceAction) {
     if (this.queue.length >= 12) {
-      const batch = this.queue.find((pending) => pending.effect === action.effect);
+      const batch = this.queue.find(
+        (pending) =>
+          pending.effect === action.effect &&
+          pending.name === action.name &&
+          pending.avatar === action.avatar,
+      );
       if (batch) {
         batch.count = (batch.count ?? 1) + (action.count ?? 1);
-        if (batch.name !== action.name) {
-          batch.name = 'Audience';
-          delete batch.avatar;
-        }
         return true;
       }
     }
@@ -164,22 +168,13 @@ export class Run {
     this.boost = Math.max(0, this.boost - dt);
     this.stun = Math.max(0, this.stun - dt);
     this.updateRunner(input, dt);
-    this.nextHazard -= dt;
-    if (this.nextHazard <= 0) {
-      this.nextHazard = Math.max(1.8, 3.65 - this.runner.distance * 0.014) + this.random() * 0.65;
-      this.drop(
-        this.random() < 0.52 ? 'barrel' : 'boulder',
-        this.random() * 7.2 - 3.6,
-        this.runner.distance + 12,
-      );
-    }
     this.audienceDelay -= dt;
     let action: AudienceAction | undefined;
-    if (this.audienceDelay <= 0 && this.queue.length) {
+    if (this.audienceDelay <= 0 && this.queue.length && this.props.length < 22) {
       const batch = this.queue.shift()!;
       if ((batch.count ?? 1) > 1) this.queue.push({ ...batch, count: batch.count! - 1 });
       action = { effect: batch.effect, name: batch.name, avatar: batch.avatar };
-      this.audienceDelay = 0.72;
+      this.audienceDelay = 0.48;
       if (action.effect === 'boost') this.boost = Math.min(7, this.boost + 3.8);
       else {
         const offset = (this.random() - 0.5) * (action.effect === 'meteor' ? 2.6 : 4.1);
@@ -216,7 +211,7 @@ export class Run {
       return;
     }
     if (this.stun === 0) {
-      runner.speed = approach(runner.speed, input.drive * (this.boost > 0 ? 10 : 6.3), 22 * dt);
+      runner.speed = approach(runner.speed, input.drive * (this.boost > 0 ? 6 : 4), 22 * dt);
       runner.side = approach(runner.side, input.lateral * 5.2, 32 * dt);
     } else runner.speed = approach(runner.speed, 0, 9 * dt);
     if (input.jump && runner.height === 0 && this.stun === 0) runner.jumpSpeed = 7.3;
@@ -259,7 +254,7 @@ export class Run {
         prop.x += prop.trackShift * dt;
       }
       prop.angle += (0.35 + prop.rollingSpeed / spec.radius) * dt;
-      if (prop.distance < -8 || Math.abs(prop.x) > HALF_TRACK + 1) {
+      if (prop.distance < runner.distance - 18 || Math.abs(prop.x) > HALF_TRACK + 1) {
         this.props.splice(i, 1);
         continue;
       }

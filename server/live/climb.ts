@@ -65,13 +65,16 @@ export class ClimbAudience {
         const gift = CLIMB_GIFTS.find((item) => item.id === event.giftId);
         if (!gift) return;
         effect = gift.effect;
-        count = Math.min(3, result.details.requested);
+        count = gift.units * result.details.requested;
         break;
       }
       default:
         return;
     }
     const { name, avatar } = event.viewer;
-    for (let i = 0; i < count; i++) this.send({ type: 'action', action: { effect, name, avatar } });
+    this.send({
+      type: 'action',
+      action: { effect, name, avatar, ...(count > 1 ? { count } : {}) },
+    });
   }
 }

@@ -229,7 +229,19 @@ export class ClimbView {
     if (prop.source) {
       const label = document.createElement('span');
       label.className = 'prop-label';
-      label.textContent = prop.source.name;
+      const badge = document.createElement('b');
+      badge.textContent = Array.from(prop.source.name)[0] || '★';
+      if (prop.source.avatar) {
+        const photo = document.createElement('img');
+        photo.alt = '';
+        photo.referrerPolicy = 'no-referrer';
+        photo.onerror = () => photo.remove();
+        photo.src = prop.source.avatar;
+        badge.append(photo);
+      }
+      const name = document.createElement('span');
+      name.textContent = prop.source.name;
+      label.append(badge, name);
       label.hidden = true;
       this.labels.append(label);
       view.label = label;
@@ -261,7 +273,7 @@ export class ClimbView {
       const height = altitude + DROP_SPECS[prop.kind].height / 2;
       const angle = T.MathUtils.lerp(prop.previous.angle, prop.angle, alpha);
       view.mesh.position.set(x, base + height, -distance);
-      if (prop.kind === 'hauler') {
+      if (view.wheels.length) {
         const landingTilt = Math.min(1, altitude / 4);
         view.mesh.rotation.set(
           incline + landingTilt * 0.39,
@@ -295,13 +307,15 @@ export class ClimbView {
         mat.opacity = 0.74 + throb;
       }
       if (!view.label) continue;
-      projection.set(x, base + height + 0.9, -distance).project(this.camera);
+      projection
+        .set(x, base + height + DROP_SPECS[prop.kind].height / 2 + 0.18, -distance)
+        .project(this.camera);
       const canSee =
         projection.z < 1 &&
         projection.z > 0 &&
         Math.abs(projection.x) < 0.91 &&
-        projection.y < 0.64 &&
-        projection.y > -0.69 &&
+        projection.y < 0.98 &&
+        projection.y > -0.94 &&
         prop.distance < run.runner.distance + 24;
       view.label.hidden = !canSee;
       if (canSee) {
@@ -386,7 +400,7 @@ export class ClimbView {
     if (!run.falling && !run.stun && runner.height < 0.12 && travel < 1)
       this.stride += travel * 4.1;
     const jump = runner.height > 0.12;
-    const { root, body, hood, arms, legs, knees, boots, plumes, scarf } = this.courier;
+    const { root, body, hood, arms, legs, knees, boots, plumes, tail } = this.courier;
     root.position.set(runner.x, y + runner.height, -distance);
     root.rotation.y = T.MathUtils.damp(
       root.rotation.y,
@@ -439,7 +453,7 @@ export class ClimbView {
       );
       plumes[index].rotation.x = Math.sin(this.stride + index) * 0.15 + running * 0.25;
     }
-    scarf.rotation.y = Math.sin(this.time * (3 + running * 12)) * (0.21 + running * 0.35);
+    tail.rotation.y = Math.sin(this.time * (3 + running * 12)) * (0.21 + running * 0.35);
     this.shadow.position.set(runner.x, y + 0.025, -distance + 0.03);
     this.shadow.visible = !run.falling;
     this.shadow.scale.setScalar(Math.max(0.51, 1 - runner.height * 0.22));

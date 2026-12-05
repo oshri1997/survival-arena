@@ -17,7 +17,7 @@ document.getElementById('app')!.innerHTML = `
   <div id="ramp"></div><div id="prop-labels" aria-hidden="true"></div>
   <div class="vignette"></div>
   <header class="race-hud">
-    <div class="identity"><i aria-hidden="true"></i><h1>SUMMIT <em>RUSH</em></h1><span id="live-state">PRACTICE</span></div>
+    <div class="identity"><i aria-hidden="true"></i><h1>SUMMIT <em>RUSH</em></h1><span id="live-state">WAITING FOR LIVE</span></div>
     <div id="hold" class="countdown" hidden><b id="clock" class="holding"></b><small>HOLD THE TOP</small></div>
     <div class="stats"><b id="wins">0</b><small>WINS</small></div>
     <div class="progress">
@@ -34,13 +34,15 @@ document.getElementById('app')!.innerHTML = `
   <footer class="race-footer">
     <section class="audience" aria-label="TikTok viewer controls">
       <p><b>10 likes</b> drop a boulder <span>·</span> <b>Follow</b> drops a hauler</p>
-      <ul>${CLIMB_GIFTS.map((gift) => `<li><img src="/assets/gifts/${gift.id}.webp" alt=""><span><b>${gift.name}</b><small>${gift.label}</small></span></li>`).join('')}</ul>
+      <ul>${CLIMB_GIFTS.map((gift) => `<li><img src="/assets/gifts/${gift.icon}.webp" alt=""><span><b>${gift.name}</b><small>${gift.label}</small></span></li>`).join('')}</ul>
     </section>
   </footer>
 `;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const run = new Run();
+let run = new Run();
+const demo = flags.get('demo') === '1';
+if (demo) el('live-state').textContent = 'DEMO';
 const sound = new Sound();
 let stopped = false;
 let socket: WebSocket | undefined;
@@ -52,13 +54,18 @@ let lastResult: Run['result'];
 let live = false;
 
 function updateLive(value: boolean) {
+  if (live !== value) {
+    run = new Run();
+    el('action').hidden = true;
+    actionUntil = 0;
+  }
   live = value;
-  el('live-state').textContent = live ? 'LIVE' : 'PRACTICE';
+  el('live-state').textContent = live ? 'LIVE' : 'WAITING FOR LIVE';
   el('live-state').classList.toggle('live', live);
   if (!live) run.clearAudience();
 }
 function connect() {
-  if (stopped || flags.get('demo') === '1') return;
+  if (stopped || demo) return;
   socket = new WebSocket(
     `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${CLIMB_SOCKET}`,
   );
@@ -126,7 +133,7 @@ function start(view: ClimbView) {
     while (accumulator >= STEP) {
       const input = run.autoInput();
       Object.assign(previous, run.runner);
-      const action = run.step(input);
+      const action = live || demo ? run.step(input) : undefined;
       if (
         Math.abs(previous.distance - run.runner.distance) > 2 ||
         Math.abs(previous.x - run.runner.x) > 2
@@ -151,10 +158,32 @@ function start(view: ClimbView) {
 try {
   const view = new ClimbView(el('ramp'), el('prop-labels'));
   window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
+  // iOS releases the screen lock when TikTok or another app takes the foreground.
+  let screenLock: WakeLockSentinel | undefined;
+  const keepAwake = async () => {
+    if (!document.hidden && !screenLock && 'wakeLock' in navigator) {
+      try {
+        screenLock = await navigator.wakeLock.request('screen');
+        screenLock.addEventListener(
+          'release',
+          () => {
+            screenLock = undefined;
+          },
+          { once: true },
+        );
+      } catch {
+        /* The system may decline in Low Power Mode. */
+      }
+    }
+  };
+  void keepAwake();
+  document.addEventListener('visibilitychange', keepAwake);
   connect();
   start(view);
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
+      document.removeEventListener('visibilitychange', keepAwake);
+      void screenLock?.release();
       stopped = true;
       cancelAnimationFrame(frame);
       clearTimeout(reconnect);
