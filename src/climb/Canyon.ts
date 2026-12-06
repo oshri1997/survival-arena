@@ -100,32 +100,41 @@ export function makeCanyon(scene: T.Scene) {
   const neon = radiant(0xffa04b, 0.65);
   const teal = radiant(0x72e8db, 0.28);
 
-  const chunks = new Map<number, Map<T.Material, T.Mesh[]>>();
-  const put = (
-    x: number,
-    y: number,
-    distance: number,
-    w: number,
-    h: number,
-    length: number,
-    material: T.Material,
-    slope = true,
-  ) => {
-    const mesh = new T.Mesh(unit, material);
-    mesh.position.set(x, ground(distance) + y, -distance);
-    mesh.scale.set(w, h, length);
-    mesh.rotation.x = slope ? incline : 0;
-    mesh.receiveShadow = true;
-    const index = Math.floor(distance / 144);
-    const staticBatches = chunks.get(index) ?? new Map<T.Material, T.Mesh[]>();
-    chunks.set(index, staticBatches);
-    const batch = staticBatches.get(material) ?? [];
-    batch.push(mesh);
-    staticBatches.set(material, batch);
-    return mesh;
-  };
+  // Two 144 m sections cover the full repeating pattern of plates, posts and arrows.
+  // Placed copies share GPU buffers, including the shortened section at the summit.
+  const sectionLength = 144;
+  const repeatLength = 2 * sectionLength;
+  const deckOverrun = 12;
+  type Piece = { mesh: T.Mesh; cutoff: number };
+  const chunks = new Map<number, Map<T.Material, Piece[]>>();
+  function row(anchor: number, overrun = 0) {
+    const index = Math.floor(anchor / sectionLength);
+    const batches = chunks.get(index) ?? new Map<T.Material, Piece[]>();
+    chunks.set(index, batches);
+    return (
+      x: number,
+      y: number,
+      distance: number,
+      w: number,
+      h: number,
+      length: number,
+      material: T.Material,
+      slope = true,
+    ) => {
+      const mesh = new T.Mesh(unit, material);
+      mesh.position.set(x, ground(distance) + y, -distance);
+      mesh.scale.set(w, h, length);
+      mesh.rotation.x = slope ? incline : 0;
+      mesh.receiveShadow = true;
+      const batch = batches.get(material) ?? [];
+      batch.push({ mesh, cutoff: anchor - overrun });
+      batches.set(material, batch);
+      return mesh;
+    };
+  }
   const interval = 4.5;
-  for (let z = -9, i = 0; z < SUMMIT + 12; z += interval, i++) {
+  for (let z = -9, i = 0; z < repeatLength; z += interval, i++) {
+    const put = row(z, deckOverrun);
     put(0, -0.61, z, 10.64, 0.74, interval * 1.081, dark);
     for (let lane = -1; lane <= 1; lane++) {
       put(lane * 3.41, -0.123, z, 3.39, 0.2, interval * 1.071, tint[(i + lane + 2) % tint.length]);
@@ -146,8 +155,8 @@ export function makeCanyon(scene: T.Scene) {
       }
     }
   }
-  for (let z = 0; z < SUMMIT; z += 32) {
-    put(0, 0.014, z, 9.4, 0.026, 0.075, z >= SUMMIT - 32 ? neon : pale);
+  for (let z = 0; z < repeatLength; z += 32) {
+    const put = row(z);
     for (const x of [-2.3, 0, 2.3]) {
       const left = put(x - 0.245, 0.045, z + 0.8, 0.09, 0.025, 0.73, pale);
       const right = put(x + 0.245, 0.045, z + 0.8, 0.09, 0.025, 0.73, pale);
@@ -156,7 +165,8 @@ export function makeCanyon(scene: T.Scene) {
     }
   }
 
-  for (let z = 13.5; z < SUMMIT; z += 18) {
+  for (let z = 13.5; z < repeatLength; z += 18) {
+    const put = row(z);
     for (const side of [-1, 1]) {
       const x = side * 5.06;
       put(x, 0.44, z, 0.4, 0.88, 0.62, dark, false);
@@ -168,16 +178,79 @@ export function makeCanyon(scene: T.Scene) {
       }
     }
   }
-  for (const staticBatches of chunks.values())
-    for (const [material, pieces] of staticBatches) {
-      const mesh = new T.InstancedMesh(unit, material, pieces.length);
-      mesh.receiveShadow = true;
-      pieces.forEach((piece, i) => {
-        piece.updateMatrix();
-        mesh.setMatrixAt(i, piece.matrix);
+  // Four sections cover 576 m. Reposition a slot only after its rear edge is
+  // behind the camera, so its WebGL binding state is reused farther up the course.
+  const slotCount = 4;
+  const slots: { index: number; place: (index: number) => void }[] = [];
+  for (const [section, batches] of chunks) {
+    const templates = Array.from(batches, ([material, pieces]) => {
+      pieces.sort((a, b) => a.cutoff - b.cutoff);
+      const matrices = new T.InstancedBufferAttribute(new Float32Array(pieces.length * 16), 16);
+      pieces.forEach(({ mesh }, i) => {
+        mesh.updateMatrix();
+        mesh.matrix.toArray(matrices.array, i * 16);
       });
-      scene.add(mesh);
+      return { material, matrices, cutoffs: pieces.map((piece) => piece.cutoff) };
+    });
+    // The approach plates behind the starting line are stationary.
+    for (const slot of section < 0 ? [section] : [section, section + 2]) {
+      const group = new T.Group();
+      scene.add(group);
+      const batches = templates.map(({ material, matrices, cutoffs }) => {
+        const mesh = new T.InstancedMesh(unit, material, 0);
+        mesh.instanceMatrix = matrices;
+        mesh.count = matrices.count;
+        mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+        // Warm all four slots with the first view, before the runner reaches a seam.
+        mesh.frustumCulled = false;
+        mesh.onAfterRender = () => {
+          mesh.frustumCulled = true;
+        };
+        group.add(mesh);
+        return { mesh, cutoffs };
+      });
+      if (section < 0) continue;
+      const place = (index: number) => {
+        const offset = (index - section) * sectionLength;
+        group.visible = index * sectionLength < SUMMIT + deckOverrun;
+        if (!group.visible) return;
+        group.position.set(0, ground(offset), -offset);
+        for (const { mesh, cutoffs } of batches) {
+          const end =
+            cutoffs[cutoffs.length - 1] + offset < SUMMIT
+              ? -1
+              : cutoffs.findIndex((cutoff) => cutoff + offset >= SUMMIT);
+          mesh.count = end < 0 ? cutoffs.length : end;
+        }
+      };
+      slots.push({ index: slot, place });
     }
+  }
+  let previousFirst = -1;
+  function positionRoad(distance: number) {
+    const first = Math.max(0, Math.floor((distance - 24) / sectionLength));
+    if (first === previousFirst) return;
+    previousFirst = first;
+    for (const slot of slots) {
+      slot.place(first + ((slot.index - (first % slotCount) + slotCount) % slotCount));
+    }
+  }
+  positionRoad(0);
+
+  const lineCount = Math.ceil(SUMMIT / 32);
+  const lines = new T.InstancedMesh(unit, pale, lineCount - 1);
+  const finishLine = new T.Mesh(unit, neon);
+  for (let i = 0; i < lineCount; i++) {
+    const z = 32 * i;
+    finishLine.position.set(0, ground(z) + 0.014, -z);
+    finishLine.rotation.x = incline;
+    finishLine.scale.set(9.4, 0.026, 0.075);
+    finishLine.updateMatrix();
+    if (i < lineCount - 1) lines.setMatrixAt(i, finishLine.matrix);
+  }
+  lines.receiveShadow = finishLine.receiveShadow = true;
+  scene.add(lines, finishLine);
 
   const material = surface(0x1d3449, 0.45, 0.37);
   const summit = new T.Group();
@@ -262,7 +335,7 @@ export function makeCanyon(scene: T.Scene) {
   floor.position.set(0, -25, -55);
   floor.receiveShadow = true;
   scene.add(floor);
-  return { sky, summit, finish };
+  return { sky, summit, finish, positionRoad };
 }
 
 let sharedTexture: T.CanvasTexture | undefined;

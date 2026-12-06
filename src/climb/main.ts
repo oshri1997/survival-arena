@@ -1,7 +1,6 @@
 import { Sound } from '../audio/Sound';
 import {
   CLIMB_GIFTS,
-  CLIMB_FRAME_MS,
   CLIMB_JUMP_PATH,
   CLIMB_SOCKET,
   DROP_LABELS,
@@ -9,6 +8,7 @@ import {
   type ClimbMessage,
 } from './contracts';
 import { DemoClimb } from './Demo';
+import { LiveMotion } from './LiveMotion';
 import { summitStage, Run, SUMMIT, type RunFrame } from './Run';
 import { ClimbView } from './View';
 import './style.css';
@@ -45,8 +45,7 @@ document.getElementById('app')!.innerHTML = `
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const demo = flags.get('demo') === '1' ? new DemoClimb() : undefined;
 let run: RunFrame = demo?.run ?? new Run();
-let previous = run.runner;
-let lastStateAt: number | undefined;
+const motion = new LiveMotion();
 if (demo) el('live-state').textContent = 'DEMO';
 const sound = new Sound();
 let stopped = false;
@@ -61,36 +60,13 @@ let live = false;
 function updateLive(value: boolean) {
   if (live !== value) {
     run = new Run();
-    previous = run.runner;
-    lastStateAt = undefined;
+    motion.reset();
     el('action').hidden = true;
     actionUntil = 0;
   }
   live = value;
   el('live-state').textContent = live ? 'LIVE' : 'WAITING FOR LIVE';
   el('live-state').classList.toggle('live', live);
-}
-
-function receiveState(next: RunFrame) {
-  const now = performance.now();
-  const interpolate =
-    lastStateAt !== undefined &&
-    now - lastStateAt < 250 &&
-    next.round === run.round &&
-    Math.abs(next.runner.distance - run.runner.distance) < 2 &&
-    Math.abs(next.runner.x - run.runner.x) < 2;
-  previous = interpolate ? run.runner : next.runner;
-  if (interpolate) {
-    for (const prop of next.props) {
-      const old = run.props.find(({ id }) => id === prop.id);
-      if (old) {
-        prop.previous = { x: old.x, distance: old.distance, height: old.height, angle: old.angle };
-      }
-    }
-    next.impacts.unshift(...run.impacts.slice(-16));
-  }
-  run = next;
-  lastStateAt = now;
 }
 
 function connect() {
@@ -109,7 +85,8 @@ function connect() {
       const message = JSON.parse(data) as ClimbMessage;
       if (message.type === 'status') updateLive(message.live);
       else if (message.type === 'state' && live) {
-        receiveState(message.frame);
+        motion.receive(run, message.frame, performance.now());
+        run = message.frame;
         if (message.action) notice(message.action);
       }
     } catch {
@@ -129,7 +106,7 @@ function disconnect() {
   clearTimeout(reconnect);
   const connection = socket;
   socket = undefined;
-  lastStateAt = undefined;
+  motion.reset();
   run.impacts.length = 0;
   if (live) {
     el('live-state').textContent = 'RECONNECTING';
@@ -176,15 +153,11 @@ function start(view: ClimbView) {
   const tick = (now: number) => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    const alpha = demo
-      ? demo.advance(Date.now())
-      : lastStateAt === undefined
-        ? 1
-        : Math.min(1, Math.max(0, (now - lastStateAt) / CLIMB_FRAME_MS));
+    const alpha = demo ? demo.advance(Date.now()) : motion.alpha(now);
     const impact = run.impacts.find((item) => Math.abs(item.distance - run.runner.distance) < 13);
     if (impact)
       sound.play(impact.kind === 'fall' ? 'defeat' : impact.kind === 'meteor' ? 'nova' : 'hit');
-    view.draw(run, demo?.previous ?? previous, alpha, dt);
+    view.draw(run, demo?.previous ?? motion.previous ?? run.runner, alpha, dt);
     run.impacts.length = 0;
     if (now - lastHud > 45) {
       renderHud(now);

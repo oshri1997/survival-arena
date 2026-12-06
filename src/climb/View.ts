@@ -2,6 +2,7 @@ import * as T from 'three';
 import { ground, incline, makeCanyon } from './Canyon';
 import { makeCourier, makeProps } from './Models';
 import { CourierMotion } from './Motion';
+import { mixPose } from './LiveMotion';
 import { DROP_SPECS, SUMMIT, type FallingProp, type Impact, type RunFrame } from './Run';
 
 const ring = new T.RingGeometry(0.81, 1, 40);
@@ -11,17 +12,6 @@ const particleCount = 112;
 const look = new T.Vector3();
 const projection = new T.Vector3();
 const desired = new T.Vector3();
-const POSE_FIELDS = [
-  'x',
-  'distance',
-  'height',
-  'speed',
-  'side',
-  'jumpSpeed',
-  'windup',
-  'landing',
-] as const;
-
 interface PropView {
   mesh: T.Group;
   marker: T.Group;
@@ -404,9 +394,7 @@ export class ClimbView {
     }
     this.time += dt;
     const runner = this.pose;
-    for (const key of POSE_FIELDS) {
-      runner[key] = T.MathUtils.lerp(previous[key] ?? 0, run.runner[key] ?? 0, alpha);
-    }
+    mixPose(previous, run.runner, alpha, runner);
     const narrow = this.camera.aspect < 0.85;
     const distance = runner.distance;
     const y = ground(distance);
@@ -451,6 +439,7 @@ export class ClimbView {
     );
     this.camera.lookAt(look);
     this.camera.updateMatrixWorld();
+    this.course.positionRoad(distance);
     this.course.sky.position.copy(this.camera.position);
     this.wind.position.set(Math.sin(this.time * 0.25) * 3.4, y * 0.72, -distance * 0.88);
     this.course.finish.scale.setScalar(1 + Math.sin(this.time * 3.2) * 0.08);

@@ -25,6 +25,50 @@ test('the runner climbs automatically with only the spectator HUD on screen', as
   expect(errors).toEqual([]);
 });
 
+test('crossing course sections reuses the road buffers through the whole climb', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const original = gl.bufferData;
+    let uploads = 0;
+    gl.bufferData = new Proxy(original, {
+      apply(target, context: WebGL2RenderingContext, args) {
+        const data = args[1];
+        // Each large matrix buffer holds the transforms for one batch of road pieces.
+        if (
+          args[0] === context.ARRAY_BUFFER &&
+          data instanceof Float32Array &&
+          data.length % 16 === 0 &&
+          data.byteLength >= 4096
+        )
+          uploads++;
+        return Reflect.apply(target, context, args);
+      },
+    });
+    Object.defineProperty(window, 'roadTestUploads', { get: () => uploads });
+  });
+  await page.goto('/climb.html?demo=1');
+  const started = await page.evaluate(() =>
+    Number(localStorage.getItem('summit-rush.demo-start.v1')),
+  );
+  const uploads = () => page.evaluate(() => Reflect.get(window, 'roadTestUploads') as number);
+  const advance = async (meters: number) => {
+    await page.clock.setFixedTime(started + meters * 250 + 125);
+    await expect
+      .poll(async () => parseInt(await page.locator('#distance').innerText(), 10))
+      .toBe(meters);
+  };
+  await advance(80);
+  const initial = await uploads();
+  expect(initial).toBeGreaterThan(0);
+  for (const distance of [145, 289, 595, 1480, 2800, 3000]) {
+    await advance(distance);
+    expect(await uploads()).toBe(initial);
+  }
+});
+
 test('portrait capture resumes the same LIVE run and shows drops made while away', async ({
   page,
 }) => {
@@ -61,22 +105,24 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
     await expect.poll(distance).toBeGreaterThanOrEqual(5);
     const before = await distance();
 
-    await page.evaluate(() => {
+    await page.exposeFunction('followWhileAway', () => {
+      app.live.accept({
+        id: 'follow-while-backgrounded',
+        type: 'follow',
+        roomId: 'browser-live',
+        viewer: { id: 'viewer-1', name: 'Cliff Viewer', avatar: 'https://avatar.example/test.png' },
+      });
+    });
+    const backgroundStatus = await page.evaluate(async () => {
       Object.defineProperty(document, 'hidden', { value: true, configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
-    });
-    await expect(page.locator('#live-state')).toHaveText('RECONNECTING');
-    app.live.accept({
-      id: 'follow-while-backgrounded',
-      type: 'follow',
-      roomId: 'browser-live',
-      viewer: { id: 'viewer-1', name: 'Cliff Viewer', avatar: 'https://avatar.example/test.png' },
-    });
-
-    await page.evaluate(() => {
+      const status = document.querySelector('#live-state')?.textContent;
+      await (Reflect.get(window, 'followWhileAway') as () => Promise<void>)();
       Object.defineProperty(document, 'hidden', { value: false, configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
+      return status;
     });
+    expect(backgroundStatus).toBe('RECONNECTING');
     await expect(page.locator('#live-state')).toHaveText('LIVE');
     await expect(page.locator('html')).toHaveAttribute(
       'data-seen-prop-avatar',
