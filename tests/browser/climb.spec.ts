@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { createBattleServer } from '../../server/app';
 
 test('the runner climbs automatically with only the spectator HUD on screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/climb.html?demo=1');
