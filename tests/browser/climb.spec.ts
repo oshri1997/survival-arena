@@ -61,16 +61,10 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
     });
     await expect(page.locator('#live-state')).toHaveText('RECONNECTING');
     app.live.accept({
-      id: 'while-backgrounded',
-      type: 'gift',
+      id: 'follow-while-backgrounded',
+      type: 'follow',
       roomId: 'browser-live',
-      recipientId: 'host',
       viewer: { id: 'viewer-1', name: 'Cliff Viewer', avatar: 'https://avatar.example/test.png' },
-      giftId: '5879',
-      giftName: 'Doughnut',
-      count: 1,
-      streak: false,
-      streakEnd: true,
     });
 
     await page.evaluate(() => {
