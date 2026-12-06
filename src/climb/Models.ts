@@ -55,6 +55,103 @@ function block(
 const glow = (color: number, emissiveIntensity = 1) =>
   new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity, roughness: 0.53 });
 
+function makeFoxFace(head: T.Group) {
+  const coat = new T.SphereGeometry(1, 44, 32);
+  const positions = coat.attributes.position;
+  const colors = new Float32Array(positions.count * 3);
+  const orange = new T.Color(0xe97435);
+  const cream = new T.Color(0xffdfb1);
+  const tint = new T.Color();
+  for (let index = 0; index < positions.count; index++) {
+    const x = positions.getX(index);
+    const y = positions.getY(index);
+    const z = positions.getZ(index);
+    const cheekLine = -0.24 + Math.abs(x) * 0.51;
+    const creamFacialMarking =
+      (1 - T.MathUtils.smoothstep(y, cheekLine - 0.08, cheekLine + 0.08)) *
+      T.MathUtils.smoothstep(-z, 0, 0.38);
+    tint
+      .copy(orange)
+      .lerp(cream, creamFacialMarking)
+      .toArray(colors, index * 3);
+    positions.setX(index, x * (1 - 0.14 * Math.max(0, -y)));
+  }
+  coat.setAttribute('color', new T.BufferAttribute(colors, 3));
+  coat.computeVertexNormals();
+  attach(
+    head,
+    coat,
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }),
+    0,
+    0.065,
+    0,
+  ).scale.set(0.572, 0.442, 0.455);
+
+  const muzzle = paint(0xffdcae, 0.86, 0);
+  const nose = paint(0x3f2023, 0.61, 0);
+  const brows = paint(0x743321, 0.93, 0);
+  const whites = paint(0xfff5df, 0.77, 0);
+  const iris = paint(0xaf6133, 0.56, 0);
+  const pupil = paint(0x281926, 0.41, 0);
+  const highlight = new T.MeshBasicMaterial({ color: 0xfff4df });
+  const freckles = paint(0xca8858, 0.95, 0);
+  ellipsoid(head, muzzle, 0, -0.131, -0.43, 0.266, 0.151, 0.216);
+  ellipsoid(head, nose, 0, -0.082, -0.62, 0.098, 0.057, 0.067);
+  ellipsoid(head, paint(0x9a6052), -0.022, -0.057, -0.674, 0.035, 0.014, 0.008);
+  const eyes: T.Group[] = [];
+  const ears: T.Group[] = [];
+  const earShape = new T.SphereGeometry(1, 18, 14);
+  const earPositions = earShape.attributes.position;
+  for (let index = 0; index < earPositions.count; index++) {
+    const taper = 1 - earPositions.getY(index) * 0.55;
+    earPositions.setX(index, earPositions.getX(index) * taper);
+    earPositions.setZ(index, earPositions.getZ(index) * taper);
+  }
+  earShape.computeVertexNormals();
+  const outerEar = paint(0xd85e31, 0.9, 0);
+  const innerEar = paint(0xffa17f, 0.94, 0);
+  for (const side of [-1, 1]) {
+    const ear = new T.Group();
+    ear.position.set(side * 0.366, 0.319, 0.028);
+    ear.rotation.z = -side * 0.4;
+    head.add(ear);
+    attach(ear, earShape, outerEar, 0, 0.177, 0).scale.set(0.176, 0.32, 0.128);
+    attach(ear, earShape, innerEar, 0, 0.179, -0.092).scale.set(0.098, 0.224, 0.059);
+    ears.push(ear);
+
+    const eye = new T.Group();
+    eye.position.set(side * 0.216, 0.117, -0.397);
+    eye.rotation.y = -side * 0.37;
+    eye.rotation.z = side * 0.095;
+    head.add(eye);
+    ellipsoid(eye, brows, 0, 0.012, 0.015, 0.121, 0.141, 0.064);
+    ellipsoid(eye, whites, 0, 0, -0.016, 0.109, 0.129, 0.066);
+    ellipsoid(eye, iris, side * -0.013, -0.008, -0.072, 0.071, 0.086, 0.035);
+    ellipsoid(eye, pupil, side * -0.013, -0.006, -0.097, 0.046, 0.06, 0.022);
+    ellipsoid(eye, highlight, -0.025 + side * -0.013, 0.028, -0.116, 0.023, 0.024, 0.008);
+    ellipsoid(eye, highlight, 0.018 + side * -0.013, -0.031, -0.114, 0.01, 0.011, 0.006);
+    eyes.push(eye);
+    ellipsoid(head, brows, side * 0.227, 0.288, -0.365, 0.082, 0.025, 0.02).rotation.z =
+      side * -0.14;
+
+    for (const [x, y, z] of [
+      [0.142, -0.133, -0.617],
+      [0.178, -0.114, -0.592],
+      [0.195, -0.152, -0.582],
+    ]) {
+      ellipsoid(head, freckles, side * x, y, z, 0.012, 0.01, 0.009);
+    }
+    const smile = new T.CatmullRomCurve3([
+      new T.Vector3(0, -0.133, -0.651),
+      new T.Vector3(side * 0.027, -0.185, -0.636),
+      new T.Vector3(side * 0.095, -0.201, -0.621),
+      new T.Vector3(side * 0.153, -0.177, -0.6),
+    ]);
+    attach(head, new T.TubeGeometry(smile, 10, 0.008, 5, false), nose, 0, 0, 0);
+  }
+  return { eyes, ears };
+}
+
 /** Juno, an original cliff courier. All geometry and the joint rig are authored here. */
 export function makeCourier() {
   const root = new T.Group();
@@ -68,34 +165,15 @@ export function makeCourier() {
   const sole = paint(0x1f283c);
   const aqua = glow(0x71f6d5, 0.48);
   const ivory = paint(0xffe9b6);
-  const visor = paint(0x296b77, 0.25, 0.47);
 
   ellipsoid(body, rust, 0, 1.03, 0.02, 0.55, 0.59, 0.36);
   ellipsoid(body, suit, 0, 0.66, 0.02, 0.47, 0.26, 0.33);
   ellipsoid(body, trim, 0, 1.08, -0.25, 0.4, 0.37, 0.2);
   ellipsoid(body, ink, 0, 1.41, -0.03, 0.47, 0.14, 0.37);
-  const hood = new T.Group();
-  hood.position.set(0, 1.61, -0.05);
-  body.add(hood);
-  ellipsoid(hood, bright, 0, 0.07, 0, 0.58, 0.43, 0.46);
-  ellipsoid(hood, trim, 0, 0.025, -0.255, 0.49, 0.335, 0.28);
-  ellipsoid(hood, ink, 0, 0.038, -0.436, 0.42, 0.238, 0.134);
-  ellipsoid(hood, visor, 0, 0.059, -0.525, 0.381, 0.19, 0.091);
-  for (const x of [-0.14, 0.14]) {
-    ellipsoid(hood, aqua, x, 0.077, -0.611, 0.053, 0.074, 0.016);
-  }
-  ellipsoid(hood, ivory, 0, -0.09, -0.603, 0.05, 0.013, 0.012);
-  const plumes = [-1, 1].map((side) => {
-    const plume = new T.Group();
-    plume.position.set(side * 0.34, 0.32, 0.105);
-    plume.rotation.z = -side * 0.38;
-    hood.add(plume);
-    ellipsoid(plume, rust, 0, 0.2, 0.015, 0.154, 0.36, 0.123);
-    ellipsoid(plume, trim, 0, 0.31, 0.065, 0.105, 0.21, 0.075);
-    ellipsoid(hood, ink, side * 0.5, 0.01, 0.045, 0.13, 0.181, 0.155);
-    ellipsoid(hood, aqua, side * 0.583, 0.01, 0.045, 0.036, 0.105, 0.092);
-    return plume;
-  });
+  const head = new T.Group();
+  head.position.set(0, 1.61, -0.05);
+  body.add(head);
+  const { eyes, ears } = makeFoxFace(head);
 
   // The backplate and illuminated cartridge keep the runner identifiable in a follow camera.
   ellipsoid(body, ink, 0, 1.025, 0.32, 0.42, 0.48, 0.23);
@@ -145,7 +223,7 @@ export function makeCourier() {
     ellipsoid(boot, ink, 0, -0.011, -0.074, 0.175, 0.043, 0.221);
     return joint;
   });
-  return { root, body, hood, arms, legs, knees, boots, plumes, tail };
+  return { root, body, head, eyes, ears, arms, legs, knees, boots, tail };
 }
 
 export function makeProps(): Record<DropKind, T.Group> {

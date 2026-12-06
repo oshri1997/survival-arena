@@ -400,11 +400,11 @@ export class ClimbView {
     if (!run.falling && !run.stun && runner.height < 0.12 && travel < 1)
       this.stride += travel * 4.1;
     const jump = runner.height > 0.12;
-    const { root, body, hood, arms, legs, knees, boots, plumes, tail } = this.courier;
+    const { root, body, head, eyes, ears, arms, legs, knees, boots, tail } = this.courier;
     root.position.set(runner.x, y + runner.height, -distance);
     root.rotation.y = T.MathUtils.damp(
       root.rotation.y,
-      run.elapsed === 0 ? Math.PI * 0.83 : -runner.side * 0.105,
+      run.elapsed === 0 || run.result === 'win' ? Math.PI * 0.83 : -runner.side * 0.105,
       9,
       dt,
     );
@@ -425,8 +425,10 @@ export class ClimbView {
       dt,
     );
     body.scale.y = T.MathUtils.damp(body.scale.y, run.stun > 0.46 ? 0.9 : 1, 19, dt);
-    hood.rotation.x = -body.rotation.x * 0.47;
-    hood.rotation.y = Math.sin(this.time * 1.5) * (1 - running) * 0.12;
+    head.rotation.x = -body.rotation.x * 0.47;
+    head.rotation.y = Math.sin(this.time * 1.5) * (1 - running) * 0.12;
+    const blink = Math.min(1, ((this.time + 0.8) % 4.3) / 0.19);
+    for (const eye of eyes) eye.scale.y = 1 - 0.94 * Math.sin(blink * Math.PI);
     for (const [index, limb] of legs.entries()) {
       const phase = this.stride + index * Math.PI;
       const cycle = Math.cos(phase);
@@ -451,7 +453,10 @@ export class ClimbView {
         26,
         dt,
       );
-      plumes[index].rotation.x = Math.sin(this.stride + index) * 0.15 + running * 0.25;
+      ears[index].rotation.x =
+        Math.sin(this.stride + index) * running * 0.14 +
+        Math.sin(this.time * 2.1 + index) * (1 - running) * 0.045 +
+        running * 0.19;
     }
     tail.rotation.y = Math.sin(this.time * (3 + running * 12)) * (0.21 + running * 0.35);
     this.shadow.position.set(runner.x, y + 0.025, -distance + 0.03);
