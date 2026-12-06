@@ -81,6 +81,16 @@ function radiant(color: number, emissiveIntensity: number) {
   return new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity, roughness: 0.54 });
 }
 
+// Submit static course assets once during startup so the first approach to a
+// reused section or the summit gate never has to initialize its GPU resources.
+function warmMesh(mesh: T.Mesh) {
+  mesh.frustumCulled = false;
+  mesh.onAfterRender = () => {
+    mesh.frustumCulled = true;
+    mesh.onAfterRender = T.Object3D.prototype.onAfterRender;
+  };
+}
+
 export function makeCanyon(scene: T.Scene) {
   const sky = makeSky(scene);
   scene.fog = new T.FogExp2(0xa38fa6, 0.0076);
@@ -202,11 +212,7 @@ export function makeCanyon(scene: T.Scene) {
         mesh.count = matrices.count;
         mesh.receiveShadow = true;
         mesh.computeBoundingSphere();
-        // Warm all four slots with the first view, before the runner reaches a seam.
-        mesh.frustumCulled = false;
-        mesh.onAfterRender = () => {
-          mesh.frustumCulled = true;
-        };
+        warmMesh(mesh);
         group.add(mesh);
         return { mesh, cutoffs };
       });
@@ -250,6 +256,7 @@ export function makeCanyon(scene: T.Scene) {
     if (i < lineCount - 1) lines.setMatrixAt(i, finishLine.matrix);
   }
   lines.receiveShadow = finishLine.receiveShadow = true;
+  warmMesh(finishLine);
   scene.add(lines, finishLine);
 
   const material = surface(0x1d3449, 0.45, 0.37);
@@ -307,6 +314,9 @@ export function makeCanyon(scene: T.Scene) {
   finish.rotation.x = incline - Math.PI / 2;
   finish.position.set(0, 0.037, 0);
   top.add(finish);
+  top.traverse((object) => {
+    if (object instanceof T.Mesh) warmMesh(object);
+  });
 
   // Distant rock pillars use instancing so a full canyon takes a few draw calls.
   let seed = 19253;
