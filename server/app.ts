@@ -15,7 +15,7 @@ import {
 } from '../src/teams/contracts';
 import { Store } from './store';
 import { liveEventSchema, mappingSchema, type LiveBinding, type LiveEvent } from './live/contracts';
-import { CLIMB_SOCKET } from '../src/climb/contracts';
+import { CLIMB_FRAME_MS, CLIMB_SOCKET } from '../src/climb/contracts';
 import { ClimbAudience } from './live/climb';
 import type { ConnectorStatus } from './live/euler';
 
@@ -88,6 +88,7 @@ export function createBattleServer(options: ServerOptions) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const climbSockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   const climb = new ClimbAudience((event) => {
+    if (!climbSockets.clients.size) return;
     const message = JSON.stringify(event);
     for (const client of climbSockets.clients)
       if (client.readyState === WebSocket.OPEN && client.bufferedAmount < 64000)
@@ -440,12 +441,17 @@ export function createBattleServer(options: ServerOptions) {
     server.handleUpgrade(req, socket, head, (ws) => {
       server.emit('connection', ws, req);
       ws.send(JSON.stringify(isClimb ? climb.status() : { type: 'state', state: snapshot() }));
+      if (isClimb) {
+        const frame = climb.snapshot();
+        if (frame) ws.send(JSON.stringify(frame));
+      }
       ws.on('message', () => ws.close(1008, 'Viewer connections are read only'));
       ws.on('error', () => ws.terminate());
     });
   });
   let broadcasts = 0;
   const timer = setInterval(() => {
+    climb.tick();
     const now = Date.now(),
       elapsed = Math.min((now - last) / 1000, 0.5);
     last = now;
@@ -477,7 +483,7 @@ export function createBattleServer(options: ServerOptions) {
       store.save(battle.state);
       lastSave = now;
     }
-  }, 50);
+  }, CLIMB_FRAME_MS);
   const heartbeat = setInterval(() => {
     for (const server of [sockets, climbSockets])
       for (const client of server.clients) if (client.readyState === WebSocket.OPEN) client.ping();

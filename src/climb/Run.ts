@@ -44,6 +44,20 @@ export interface Impact {
   kind: DropKind | 'fall';
 }
 
+export type RunFrame = Pick<
+  Run,
+  | 'runner'
+  | 'props'
+  | 'impacts'
+  | 'hold'
+  | 'wins'
+  | 'round'
+  | 'elapsed'
+  | 'stun'
+  | 'falling'
+  | 'result'
+>;
+
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const approach = (value: number, target: number, acceleration: number) =>
   value + clamp(target - value, -acceleration, acceleration);
@@ -99,10 +113,6 @@ export class Run {
     }
     this.queue.push({ ...action });
     return true;
-  }
-
-  clearAudience() {
-    this.queue.length = 0;
   }
 
   drop(kind: DropKind, x: number, distance: number, source?: AudienceAction) {

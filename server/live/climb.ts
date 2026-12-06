@@ -1,4 +1,10 @@
-import { CLIMB_GIFTS, type AudienceAction, type ClimbMessage } from '../../src/climb/contracts';
+import {
+  CLIMB_GIFTS,
+  type AudienceAction,
+  type ClimbMessage,
+  type ClimbStateMessage,
+} from '../../src/climb/contracts';
+import { Run, STEP } from '../../src/climb/Run';
 import type { EventResult } from '../../src/teams/Battle';
 import type { LiveBinding, LiveEvent } from './contracts';
 
@@ -8,6 +14,9 @@ type Receipt = EventResult & { duplicate: boolean };
 export class ClimbAudience {
   private roomId?: string;
   private likes = 0;
+  private run?: Run;
+  private lastTick = 0;
+  private accumulator = 0;
 
   constructor(private readonly send: (message: ClimbMessage) => void) {}
 
@@ -16,11 +25,38 @@ export class ClimbAudience {
     if (this.roomId && roomId) this.send({ type: 'status', live: false });
     this.roomId = roomId;
     this.likes = 0;
+    this.run = roomId ? new Run() : undefined;
+    this.lastTick = performance.now();
+    this.accumulator = 0;
     this.send(this.status());
   }
 
   status(): ClimbMessage {
     return { type: 'status', live: Boolean(this.roomId) };
+  }
+
+  snapshot(action?: AudienceAction): ClimbStateMessage | undefined {
+    if (!this.run) return;
+    const { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result } = this.run;
+    return {
+      type: 'state',
+      frame: { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result },
+      action,
+    };
+  }
+
+  tick(now = performance.now()) {
+    const run = this.run;
+    if (!run) return;
+    this.accumulator += Math.min((now - this.lastTick) / 1000, 0.5);
+    this.lastTick = now;
+    let action: AudienceAction | undefined;
+    while (this.accumulator >= STEP) {
+      action = run.step(run.autoInput()) ?? action;
+      this.accumulator -= STEP;
+    }
+    this.send(this.snapshot(action)!);
+    run.impacts.length = 0;
   }
 
   accept(event: LiveEvent, binding: LiveBinding, result: Receipt) {
@@ -36,16 +72,8 @@ export class ClimbAudience {
         this.likes = accumulated % 10;
         count = Math.floor(accumulated / 10);
         if (!count) return;
-        this.send({
-          type: 'action',
-          action: {
-            effect: 'boulder',
-            name: event.viewer.name,
-            avatar: event.viewer.avatar,
-            count,
-          },
-        });
-        return;
+        effect = 'boulder';
+        break;
       }
       case 'gift': {
         // A processed partial streak can contain fewer units than the provider's cumulative count.
@@ -66,9 +94,13 @@ export class ClimbAudience {
         return;
     }
     const { name, avatar } = event.viewer;
-    this.send({
-      type: 'action',
-      action: { effect, name, avatar, ...(count > 1 ? { count } : {}) },
-    });
+    const action = {
+      effect,
+      name,
+      avatar,
+      ...(count > 1 || event.type === 'like' ? { count } : {}),
+    };
+    this.run?.offer(action);
+    this.send({ type: 'action', action });
   }
 }

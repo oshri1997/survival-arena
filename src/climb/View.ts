@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { ground, incline, makeCanyon } from './Canyon';
 import { makeCourier, makeProps } from './Models';
-import { DROP_SPECS, SUMMIT, type FallingProp, type Impact, type Run } from './Run';
+import { DROP_SPECS, SUMMIT, type FallingProp, type Impact, type RunFrame } from './Run';
 
 const ring = new T.RingGeometry(0.81, 1, 40);
 const markerFill = new T.CircleGeometry(0.82, 40);
@@ -260,7 +260,7 @@ export class ClimbView {
     view.label?.remove();
   }
 
-  private renderProps(run: Run, alpha: number) {
+  private renderProps(run: RunFrame, alpha: number) {
     const activeIds = new Set<number>();
     this.flameLight.intensity = 0;
     for (const prop of run.props) {
@@ -373,7 +373,7 @@ export class ClimbView {
     if (this.sparks.instanceColor) this.sparks.instanceColor.needsUpdate = true;
   }
 
-  draw(run: Run, previous: Run['runner'], alpha: number, dt: number) {
+  draw(run: RunFrame, previous: RunFrame['runner'], alpha: number, dt: number) {
     if (this.time > 0.8 && !this.lowQuality && !document.hidden) {
       this.slowFrames = dt > 0.038 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 2);
       if (this.slowFrames >= 12) {

@@ -429,7 +429,10 @@ test('Summit Rush relays likes, follows and gift increments while ignoring chat 
   const feed = new WebSocket(
     url.replace(/^http/, 'ws').replace('/api/teams/', '/api/climb/socket'),
   );
-  feed.on('message', (payload) => messages.push(JSON.parse(String(payload))));
+  feed.on('message', (payload) => {
+    const message = JSON.parse(String(payload));
+    if (message.type !== 'state') messages.push(message);
+  });
   cleanup.push(() => feed.terminate());
   await vi.waitFor(() => expect(messages).toEqual([{ type: 'status', live: false }]));
 
@@ -501,4 +504,67 @@ test('Summit Rush relays likes, follows and gift increments while ignoring chat 
   );
   app.live.status({ state: 'ended', attempt: 0, invalid: 0, ignored: 0, giftsEnabled: true });
   await vi.waitFor(() => expect(messages.at(-1)).toEqual({ type: 'status', live: false }));
+});
+
+test('Summit Rush advances and applies gifts with the broadcaster disconnected', async () => {
+  const { app, url } = await setup();
+  const { WebSocket } = await import('ws');
+  const { CLIMB_SOCKET } = await import('../src/climb/contracts');
+  type ClimbMessage = import('../src/climb/contracts').ClimbMessage;
+  const address = new URL(CLIMB_SOCKET, url.replace(/^http/, 'ws'));
+  const subscribe = () => {
+    const socket = new WebSocket(address);
+    const states: ClimbMessage[] = [];
+    socket.on('message', (payload) => states.push(JSON.parse(String(payload))));
+    cleanup.push(() => socket.terminate());
+    return { socket, states };
+  };
+  const binding = { roomId: 'room-1', creatorId: 'host' };
+  app.live.bind(binding);
+  const first = subscribe();
+  await vi.waitFor(() => expect(first.states[1]?.type).toBe('state'));
+  const before = first.states[1];
+  if (before.type !== 'state') throw new Error('Expected a LIVE snapshot');
+  first.socket.close();
+  await once(first.socket, 'close');
+
+  app.live.accept({
+    id: 'phone-away-gift',
+    type: 'gift',
+    roomId: binding.roomId,
+    recipientId: 'host',
+    viewer: { id: 'viewer-1', name: 'Viewer' },
+    giftId: '5655',
+    giftName: 'Rose',
+    count: 1,
+    streak: false,
+    streakEnd: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  app.live.bind(binding);
+  const reconnected = subscribe();
+  await vi.waitFor(() => expect(reconnected.states[1]?.type).toBe('state'));
+  const after = reconnected.states[1];
+  if (after.type !== 'state') throw new Error('Expected a LIVE snapshot after reconnecting');
+  expect(after.frame.runner.distance).toBeGreaterThan(before.frame.runner.distance + 0.5);
+  expect(after.frame.props).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'tourbus', source: { name: 'Viewer', effect: 'tourbus' } }),
+    ]),
+  );
+  app.live.status({ state: 'ended', attempt: 0, invalid: 0, ignored: 0, giftsEnabled: true });
+  await vi.waitFor(() =>
+    expect(reconnected.states.at(-1)).toEqual({ type: 'status', live: false }),
+  );
+  app.live.bind({ ...binding, roomId: 'room-2' });
+  const next = subscribe();
+  await vi.waitFor(() =>
+    expect(next.states[1]).toMatchObject({
+      type: 'state',
+      frame: { wins: 0, round: 1, props: [], runner: { distance: expect.any(Number) } },
+    }),
+  );
+  const fresh = next.states[1];
+  if (fresh.type !== 'state') throw new Error('Expected a new LIVE snapshot');
+  expect(fresh.frame.runner.distance).toBeLessThan(after.frame.runner.distance);
 });

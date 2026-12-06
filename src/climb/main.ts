@@ -1,12 +1,14 @@
 import { Sound } from '../audio/Sound';
 import {
   CLIMB_GIFTS,
+  CLIMB_FRAME_MS,
   CLIMB_SOCKET,
   DROP_LABELS,
   type AudienceAction,
   type ClimbMessage,
 } from './contracts';
-import { summitStage, Run, STEP, SUMMIT } from './Run';
+import { DemoClimb } from './Demo';
+import { summitStage, Run, SUMMIT, type RunFrame } from './Run';
 import { ClimbView } from './View';
 import './style.css';
 
@@ -40,8 +42,10 @@ document.getElementById('app')!.innerHTML = `
 `;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-let run = new Run();
-const demo = flags.get('demo') === '1';
+const demo = flags.get('demo') === '1' ? new DemoClimb() : undefined;
+let run: RunFrame = demo?.run ?? new Run();
+let previous = run.runner;
+let lastStateAt: number | undefined;
 if (demo) el('live-state').textContent = 'DEMO';
 const sound = new Sound();
 let stopped = false;
@@ -56,36 +60,81 @@ let live = false;
 function updateLive(value: boolean) {
   if (live !== value) {
     run = new Run();
+    previous = run.runner;
+    lastStateAt = undefined;
     el('action').hidden = true;
     actionUntil = 0;
   }
   live = value;
   el('live-state').textContent = live ? 'LIVE' : 'WAITING FOR LIVE';
   el('live-state').classList.toggle('live', live);
-  if (!live) run.clearAudience();
 }
+
+function receiveState(next: RunFrame) {
+  const now = performance.now();
+  const interpolate =
+    lastStateAt !== undefined &&
+    now - lastStateAt < 250 &&
+    next.round === run.round &&
+    Math.abs(next.runner.distance - run.runner.distance) < 2 &&
+    Math.abs(next.runner.x - run.runner.x) < 2;
+  previous = interpolate ? run.runner : next.runner;
+  if (interpolate) {
+    for (const prop of next.props) {
+      const old = run.props.find(({ id }) => id === prop.id);
+      if (old) {
+        prop.previous = { x: old.x, distance: old.distance, height: old.height, angle: old.angle };
+      }
+    }
+    next.impacts.unshift(...run.impacts.slice(-16));
+  }
+  run = next;
+  lastStateAt = now;
+}
+
 function connect() {
-  if (stopped || demo) return;
-  socket = new WebSocket(
+  if (stopped || demo || socket || document.hidden) return;
+  clearTimeout(reconnect);
+  const connection = new WebSocket(
     `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${CLIMB_SOCKET}`,
   );
-  socket.onopen = () => {
+  socket = connection;
+  connection.onopen = () => {
     retry = 0;
   };
-  socket.onmessage = ({ data }) => {
+  connection.onmessage = ({ data }) => {
+    if (socket !== connection) return;
     try {
       const message = JSON.parse(data) as ClimbMessage;
       if (message.type === 'status') updateLive(message.live);
-      else if (message.type === 'action' && live) run.offer(message.action);
+      else if (message.type === 'state' && live) {
+        receiveState(message.frame);
+        if (message.action) notice(message.action);
+      }
     } catch {
       // Ignore malformed frames and keep the local run playable.
     }
   };
-  socket.onclose = () => {
-    updateLive(false);
-    if (!stopped) reconnect = setTimeout(connect, Math.min(10000, 600 * 2 ** retry++));
+  connection.onclose = () => {
+    if (socket !== connection) return;
+    disconnect();
+    if (!stopped && !document.hidden)
+      reconnect = setTimeout(connect, Math.min(10000, 600 * 2 ** retry++));
   };
-  socket.onerror = () => socket?.close();
+  connection.onerror = () => connection.close();
+}
+
+function disconnect() {
+  clearTimeout(reconnect);
+  const connection = socket;
+  socket = undefined;
+  lastStateAt = undefined;
+  run.impacts.length = 0;
+  if (live) {
+    el('live-state').textContent = 'RECONNECTING';
+    el('live-state').classList.remove('live');
+  }
+  connection?.close();
 }
 
 function notice(action: AudienceAction) {
@@ -123,29 +172,19 @@ function renderHud(now: number) {
 function start(view: ClimbView) {
   let lastTime = performance.now();
   let lastHud = -Infinity;
-  let accumulator = 0;
-  const previous = { ...run.runner };
   const tick = (now: number) => {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    accumulator += dt;
-    run.impacts.length = 0;
-    while (accumulator >= STEP) {
-      const input = run.autoInput();
-      Object.assign(previous, run.runner);
-      const action = live || demo ? run.step(input) : undefined;
-      if (
-        Math.abs(previous.distance - run.runner.distance) > 2 ||
-        Math.abs(previous.x - run.runner.x) > 2
-      )
-        Object.assign(previous, run.runner);
-      if (action) notice(action);
-      accumulator -= STEP;
-    }
+    const alpha = demo
+      ? demo.advance(Date.now())
+      : lastStateAt === undefined
+        ? 1
+        : Math.min(1, Math.max(0, (now - lastStateAt) / CLIMB_FRAME_MS));
     const impact = run.impacts.find((item) => Math.abs(item.distance - run.runner.distance) < 13);
     if (impact)
       sound.play(impact.kind === 'fall' ? 'defeat' : impact.kind === 'meteor' ? 'nova' : 'hit');
-    view.draw(run, previous, accumulator / STEP, dt);
+    view.draw(run, demo?.previous ?? previous, alpha, dt);
+    run.impacts.length = 0;
     if (now - lastHud > 45) {
       renderHud(now);
       lastHud = now;
@@ -177,17 +216,25 @@ try {
     }
   };
   void keepAwake();
-  document.addEventListener('visibilitychange', keepAwake);
+  const onVisibility = () => {
+    if (document.hidden) disconnect();
+    else {
+      void keepAwake();
+      connect();
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pageshow', onVisibility);
   connect();
   start(view);
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
-      document.removeEventListener('visibilitychange', keepAwake);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onVisibility);
       void screenLock?.release();
       stopped = true;
       cancelAnimationFrame(frame);
-      clearTimeout(reconnect);
-      socket?.close();
+      disconnect();
       view.dispose();
     });
   }

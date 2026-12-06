@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { resolve } from 'node:path';
+import { createBattleServer } from '../../server/app';
 
 test('the runner climbs automatically with only the spectator HUD on screen', async ({ page }) => {
   const errors: string[] = [];
@@ -10,41 +12,81 @@ test('the runner climbs automatically with only the spectator HUD on screen', as
   await expect(page.locator('#wins')).toHaveText('0');
   await expect(page.locator('#hold')).toBeHidden();
   await expect(page.locator('.audience')).toContainText('10 likes');
+  const startedAt = await page.evaluate(() =>
+    Number(localStorage.getItem('summit-rush.demo-start.v1')),
+  );
+  expect(startedAt).toBeGreaterThan(0);
+  await page.clock.setFixedTime(startedAt + 10000);
+  await page.reload();
+  await expect
+    .poll(async () => Number.parseInt(await page.locator('#distance').innerText(), 10))
+    .toBeGreaterThan(35);
   expect(errors).toEqual([]);
 });
 
-test('portrait capture hides the keyboard controls and displays received live actions', async ({
+test('portrait capture resumes the same LIVE run and shows drops made while away', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  let action: (() => void) | undefined;
-  await page.routeWebSocket('**/api/climb/socket', (socket) => {
-    socket.send(JSON.stringify({ type: 'status', live: true }));
-    action = () =>
-      socket.send(
-        JSON.stringify({
-          type: 'action',
-          action: {
-            name: 'Cliff Viewer',
-            avatar: 'https://avatar.example/test.png',
-            effect: 'hauler',
-          },
-        }),
-      );
+  const app = createBattleServer({
+    adminKey: 'browser-test-admin',
+    eventKey: 'browser-test-events',
+    statePath: ':memory:',
+    distPath: resolve('dist'),
+    seedDemo: false,
+    liveCollector: true,
   });
-  await page.goto('/climb.html?broadcast=1&auto=1');
-  await expect(page.locator('#ramp canvas')).toBeInViewport({ ratio: 1 });
-  await expect(page.locator('#live-state')).toHaveText('LIVE', { useInnerText: true });
-  await expect(page.locator('.desk-controls')).toBeHidden();
-  await expect(page.locator('.audience li')).toHaveCount(6);
-  await page.route('https://avatar.example/test.png', (route) =>
-    route.fulfill({ path: 'public/assets/gifts/5655.webp', contentType: 'image/webp' }),
-  );
-  action?.();
-  await expect(page.locator('.prop-label img').first()).toHaveAttribute(
-    'src',
-    'https://avatar.example/test.png',
-  );
-  await expect(page.locator('#action-name')).toHaveText('Cliff Viewer');
-  await expect(page.locator('#action-effect')).toHaveText('Heavy hauler');
+  await new Promise<void>((ready) => app.server.listen(0, '127.0.0.1', ready));
+  try {
+    const { port } = app.server.address() as { port: number };
+    const url = `http://127.0.0.1:${port}/climb.html?broadcast=1&auto=1`;
+    await page.route('https://avatar.example/test.png', (route) =>
+      route.fulfill({ path: 'public/assets/gifts/5655.webp', contentType: 'image/webp' }),
+    );
+    await page.goto(url);
+    await expect(page.locator('#ramp canvas')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#live-state')).toHaveText('WAITING FOR LIVE');
+    app.live.bind({ roomId: 'browser-live', creatorId: 'host' });
+    await expect(page.locator('#live-state')).toHaveText('LIVE');
+    await expect(page.locator('.desk-controls')).toBeHidden();
+    await expect(page.locator('.audience li')).toHaveCount(6);
+    const distance = async () => Number.parseInt(await page.locator('#distance').innerText(), 10);
+    await expect.poll(distance).toBeGreaterThanOrEqual(5);
+    const before = await distance();
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.locator('#live-state')).toHaveText('RECONNECTING');
+    app.live.accept({
+      id: 'while-backgrounded',
+      type: 'gift',
+      roomId: 'browser-live',
+      recipientId: 'host',
+      viewer: { id: 'viewer-1', name: 'Cliff Viewer', avatar: 'https://avatar.example/test.png' },
+      giftId: '5879',
+      giftName: 'Doughnut',
+      count: 1,
+      streak: false,
+      streakEnd: true,
+    });
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.locator('#live-state')).toHaveText('LIVE');
+    await expect(page.locator('.prop-label img').first()).toHaveAttribute(
+      'src',
+      'https://avatar.example/test.png',
+    );
+    await expect.poll(distance).toBeGreaterThan(before);
+
+    await page.reload();
+    await expect(page.locator('#live-state')).toHaveText('LIVE');
+    await expect.poll(distance).toBeGreaterThan(before);
+  } finally {
+    await app.close();
+  }
 });

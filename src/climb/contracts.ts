@@ -1,4 +1,7 @@
+import type { RunFrame } from './Run';
+
 export const CLIMB_SOCKET = '/api/climb/socket';
+export const CLIMB_FRAME_MS = 50;
 
 export const DROP_LABELS = {
   speeder: 'Speeder',
@@ -50,5 +53,8 @@ export type AudienceAction = {
   count?: number;
 };
 
+export type ClimbStateMessage = { type: 'state'; frame: RunFrame; action?: AudienceAction };
 export type ClimbMessage =
-  { type: 'status'; live: boolean } | { type: 'action'; action: AudienceAction };
+  | { type: 'status'; live: boolean }
+  | { type: 'action'; action: AudienceAction }
+  | ClimbStateMessage;
