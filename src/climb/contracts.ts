@@ -1,6 +1,7 @@
 import type { RunFrame } from './Run';
 
 export const CLIMB_SOCKET = '/api/climb/socket';
+export const CLIMB_JUMP_PATH = '/api/teams/climb/jump';
 export const CLIMB_FRAME_MS = 50;
 
 export const DROP_LABELS = {

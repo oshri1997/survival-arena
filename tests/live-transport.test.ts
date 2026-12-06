@@ -568,3 +568,30 @@ test('Summit Rush advances and applies gifts with the broadcaster disconnected',
   if (fresh.type !== 'state') throw new Error('Expected a new LIVE snapshot');
   expect(fresh.frame.runner.distance).toBeLessThan(after.frame.runner.distance);
 });
+
+test('a signed-in broadcaster can jump the shared runner during LIVE', async () => {
+  const { app, post, url } = await setup();
+  expect((await post('climb/jump', {})).status).toBe(401);
+  const login = await post('admin/login', { key: 'admin' });
+  const Cookie = login.headers.get('set-cookie')!.split(';')[0];
+  expect((await post('climb/jump', {}, { Cookie })).status).toBe(409);
+
+  app.live.bind({ roomId: 'jump-room' });
+  const { WebSocket } = await import('ws');
+  const feed = new WebSocket(
+    url.replace(/^http/, 'ws').replace('/api/teams/', '/api/climb/socket'),
+  );
+  cleanup.push(() => feed.terminate());
+  let height = 0;
+  feed.on('message', (raw) => {
+    const message: import('../src/climb/contracts').ClimbMessage = JSON.parse(String(raw));
+    if (message.type === 'state') height = Math.max(height, message.frame.runner.height);
+  });
+  await once(feed, 'open');
+  expect((await post('climb/jump', {}, { Cookie, Origin: 'https://other.example' })).status).toBe(
+    403,
+  );
+  expect((await post('climb/jump', {}, { Cookie })).status).toBe(200);
+  expect((await post('climb/jump', {}, { Cookie })).status).toBe(409);
+  await vi.waitFor(() => expect(height).toBeGreaterThan(1.5));
+});

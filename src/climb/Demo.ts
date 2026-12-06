@@ -20,6 +20,11 @@ export class DemoClimb {
   private steps = 0;
   private roundSteps = 0;
 
+  jump(now: number) {
+    this.advance(now);
+    return this.run.requestJump();
+  }
+
   advance(now: number) {
     const timeInSteps = (now - this.startedAt) / (1000 * STEP);
     const target = Math.floor(timeInSteps);

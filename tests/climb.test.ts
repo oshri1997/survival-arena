@@ -30,9 +30,35 @@ test('a jump clears a grounded barrel, and going over the edge resets to the sta
   run.props[0].height = 0;
   run.step({ ...idle, lateral: 1 });
   expect(run.stun).toBe(0);
-  for (let i = 0; i < 130; i++) run.step({ ...idle, lateral: run.falling ? 0 : 1 });
+  for (let i = 0; i < 240 && run.runner.distance > 0; i++) {
+    run.step({ ...idle, lateral: run.falling ? 0 : 1 });
+  }
   expect(run.falls).toBe(1);
   expect(run.runner.distance).toBe(0);
+});
+
+test('the runner anticipates a grounded boulder, crouches, jumps and lands', () => {
+  const run = new Run(() => 0.5);
+  run.runner.distance = 35;
+  run.runner.speed = 4;
+  run.drop('boulder', 0, 40);
+  const rock = run.props[0];
+  rock.height = 0;
+  rock.rollingSpeed = 4;
+  expect(run.autoInput().jump).toBe(true);
+  run.step(run.autoInput());
+  expect(run.runner.windup).toBeGreaterThan(0);
+  expect(run.runner.height).toBe(0);
+  expect(run.requestJump()).toBe(false);
+  let highest = 0;
+  for (let step = 0; step < 68; step++) {
+    run.step(run.autoInput());
+    highest = Math.max(highest, run.runner.height);
+  }
+  expect(highest).toBeGreaterThan(1.9);
+  expect(run.runner.height).toBe(0);
+  expect(run.runner.landing).toBeGreaterThan(0);
+  expect(run.stun).toBe(0);
 });
 
 test('staying at the summit scores a win and proceeds to the next run', () => {

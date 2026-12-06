@@ -6,6 +6,9 @@ export const HOLD_TIME = 10;
 // These are hold stages, not seconds remaining.
 export const summitStage = (hold: number) => (hold < 3 ? 3 : hold < 6 ? 2 : 1);
 export const STEP = 1 / 60;
+export const JUMP_WINDUP = 0.12;
+export const LAND_RECOVERY = 0.19;
+const AVOIDANCE_LANES = [-3.5, -1.7, 0, 1.7, 3.5];
 export const DROP_SPECS = {
   speeder: { radius: 1.05, width: 0.76, impulse: 9, height: 0.85 },
   bruiser: { radius: 1.35, width: 1.0, impulse: 13, height: 1.45 },
@@ -65,7 +68,16 @@ const approach = (value: number, target: number, acceleration: number) =>
 export class Run {
   readonly props: FallingProp[] = [];
   readonly impacts: Impact[] = [];
-  readonly runner = { x: 0, distance: 0, height: 0, speed: 0, side: 0, jumpSpeed: 0 };
+  readonly runner = {
+    x: 0,
+    distance: 0,
+    height: 0,
+    speed: 0,
+    side: 0,
+    jumpSpeed: 0,
+    windup: 0,
+    landing: 0,
+  };
   hold = 0;
   wins = 0;
   falls = 0;
@@ -95,7 +107,23 @@ export class Run {
   }
 
   private resetRunner() {
-    Object.assign(this.runner, { x: 0, distance: 0, height: 0, speed: 0, side: 0, jumpSpeed: 0 });
+    Object.assign(this.runner, {
+      x: 0,
+      distance: 0,
+      height: 0,
+      speed: 0,
+      side: 0,
+      jumpSpeed: 0,
+      windup: 0,
+      landing: 0,
+    });
+  }
+
+  requestJump() {
+    const { height, windup, landing } = this.runner;
+    if (height > 0 || windup || landing || this.stun || this.falling || this.result) return false;
+    this.runner.windup = JUMP_WINDUP;
+    return true;
   }
 
   offer(action: AudienceAction) {
@@ -139,8 +167,8 @@ export class Run {
 
   autoInput(): Input {
     if (this.falling || this.stun) return { drive: 0, lateral: 0, jump: false };
-    const { x, distance, speed } = this.runner;
-    const lanes = [-3.5, -1.7, 0, 1.7, 3.5];
+    const { x, distance, speed, side } = this.runner;
+    const path = Math.sin(distance * 0.064) * 0.55 + Math.sin(distance * 0.21) * 0.17;
     const threats = this.props.filter(
       (prop) => !prop.touched && prop.distance >= distance - 1 && prop.distance <= distance + 12,
     );
@@ -154,14 +182,27 @@ export class Run {
           sum + (Math.max(0, DROP_SPECS[prop.kind].width + 1.1 - separation) * 5) / (dt + 0.65)
         );
       }, 0);
-    const target = lanes.reduce((best, lane) => (cost(lane) < cost(best) ? lane : best));
-    const jump = threats.some(
-      (prop) =>
-        prop.height < 1.3 &&
-        Math.abs(prop.x - x) < DROP_SPECS[prop.kind].width + 0.5 &&
-        prop.distance - distance < 2.8,
-    );
-    return { drive: distance < SUMMIT ? 1 : 0, lateral: clamp((target - x) * 1.4, -1, 1), jump };
+    const target = threats.length
+      ? AVOIDANCE_LANES.reduce((best, lane) => (cost(lane) < cost(best) ? lane : best))
+      : path;
+    const jump = threats.some((prop) => {
+      const spec = DROP_SPECS[prop.kind];
+      const closingSpeed = Math.max(4, speed + prop.rollingSpeed);
+      const metersToContact = prop.distance - distance - spec.radius - 0.55;
+      const timeToContact = metersToContact / closingSpeed;
+      return (
+        prop.height < 0.1 &&
+        timeToContact > 0.25 &&
+        timeToContact < 0.53 &&
+        Math.abs(prop.x + prop.trackShift * timeToContact - x - side * timeToContact) <
+          spec.width + 0.5
+      );
+    });
+    return {
+      drive: distance < SUMMIT ? 1 : 0,
+      lateral: clamp((target - x) * 1.04 - side * 0.12, -1, 1),
+      jump,
+    };
   }
 
   step(input: Input, dt = STEP): AudienceAction | undefined {
@@ -171,7 +212,9 @@ export class Run {
       return;
     }
     if (!this.activity) {
-      this.activity = Boolean(input.drive || input.lateral || input.jump || this.queue.length);
+      this.activity = Boolean(
+        input.drive || input.lateral || input.jump || this.runner.windup || this.queue.length,
+      );
       if (!this.activity) return;
     }
     this.elapsed += dt;
@@ -220,14 +263,23 @@ export class Run {
       if (this.falling === 0) this.resetRunner();
       return;
     }
+    runner.landing = Math.max(0, runner.landing - dt);
     if (this.stun === 0) {
       runner.speed = approach(runner.speed, input.drive * (this.boost > 0 ? 6 : 4), 22 * dt);
-      runner.side = approach(runner.side, input.lateral * 5.2, 32 * dt);
+      runner.side = approach(runner.side, input.lateral * 4.8, (runner.height > 0 ? 9 : 20) * dt);
     } else runner.speed = approach(runner.speed, 0, 9 * dt);
-    if (input.jump && runner.height === 0 && this.stun === 0) runner.jumpSpeed = 7.3;
-    runner.jumpSpeed -= 17 * dt;
+    if (input.jump) this.requestJump();
+    if (runner.windup > 0) {
+      runner.windup = Math.max(0, runner.windup - dt);
+      if (runner.windup === 0) runner.jumpSpeed = 8.8;
+    }
+    const wasAirborne = runner.height > 0;
+    runner.jumpSpeed -= 18 * dt;
     runner.height = Math.max(0, runner.height + runner.jumpSpeed * dt);
-    if (runner.height === 0) runner.jumpSpeed = 0;
+    if (runner.height === 0) {
+      if (wasAirborne) runner.landing = LAND_RECOVERY;
+      runner.jumpSpeed = 0;
+    }
     runner.distance = clamp(runner.distance + runner.speed * dt, 0, SUMMIT);
     runner.x += runner.side * dt;
     if (Math.abs(runner.x) >= HALF_TRACK + 0.1) {
@@ -235,6 +287,7 @@ export class Run {
       this.falling = 0.92;
       this.stun = 0;
       this.hold = 0;
+      runner.windup = 0;
       this.impacts.push({ x: runner.x, distance: runner.distance, strength: 0.85, kind: 'fall' });
     }
   }
@@ -280,6 +333,7 @@ export class Run {
         runner.speed = -spec.impulse * (this.boost > 0 ? 0.63 : 1);
         runner.side = (runner.x >= prop.x ? 1 : -1) * spec.impulse * 0.2;
         runner.jumpSpeed = 2.3 + spec.impulse * 0.08;
+        runner.windup = 0;
         this.stun = 0.48 + spec.impulse * 0.013;
         this.hold = 0;
         this.impacts.push({

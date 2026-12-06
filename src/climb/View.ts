@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { ground, incline, makeCanyon } from './Canyon';
 import { makeCourier, makeProps } from './Models';
+import { CourierMotion } from './Motion';
 import { DROP_SPECS, SUMMIT, type FallingProp, type Impact, type RunFrame } from './Run';
 
 const ring = new T.RingGeometry(0.81, 1, 40);
@@ -10,6 +11,16 @@ const particleCount = 112;
 const look = new T.Vector3();
 const projection = new T.Vector3();
 const desired = new T.Vector3();
+const POSE_FIELDS = [
+  'x',
+  'distance',
+  'height',
+  'speed',
+  'side',
+  'jumpSpeed',
+  'windup',
+  'landing',
+] as const;
 
 interface PropView {
   mesh: T.Group;
@@ -36,7 +47,7 @@ export class ClimbView {
   private readonly camera = new T.PerspectiveCamera(46, 1, 0.08, 230);
   private readonly renderer: T.WebGLRenderer;
   private readonly course: ReturnType<typeof makeCanyon>;
-  private readonly courier: ReturnType<typeof makeCourier>;
+  private readonly motion: CourierMotion;
   private readonly propModels: ReturnType<typeof makeProps>;
   private readonly propViews = new Map<number, PropView>();
   private readonly lights: T.DirectionalLight;
@@ -44,7 +55,16 @@ export class ClimbView {
   private readonly shadow: T.Mesh;
   private readonly glowTexture: T.CanvasTexture;
   private readonly flameLight = new T.PointLight(0xff6327, 0, 14, 1.8);
-  private readonly pose = { x: 0, distance: 0, height: 0, speed: 0, side: 0 };
+  private readonly pose: RunFrame['runner'] = {
+    x: 0,
+    distance: 0,
+    height: 0,
+    speed: 0,
+    side: 0,
+    jumpSpeed: 0,
+    windup: 0,
+    landing: 0,
+  };
   private readonly particles: Spark[] = [];
   private readonly particleTransform = new T.Object3D();
   private readonly wind: T.Points;
@@ -55,8 +75,6 @@ export class ClimbView {
   private height = 0;
   private shake = 0;
   private time = 0;
-  private stride = 0;
-  private lastX = 0;
   private lastDistance = 0;
   private slowFrames = 0;
   private lowQuality = false;
@@ -78,8 +96,9 @@ export class ClimbView {
     this.host.replaceChildren(this.canvas);
 
     this.course = makeCanyon(this.scene);
-    this.courier = makeCourier();
-    this.scene.add(this.courier.root);
+    const courier = makeCourier();
+    this.motion = new CourierMotion(courier);
+    this.scene.add(courier.root);
     this.propModels = makeProps();
     this.scene.add(new T.HemisphereLight(0xffede6, 0x769ac4, 2.0));
     this.lights = new T.DirectionalLight(0xffdd9e, 3.1);
@@ -385,80 +404,13 @@ export class ClimbView {
     }
     this.time += dt;
     const runner = this.pose;
-    runner.x = T.MathUtils.lerp(previous.x, run.runner.x, alpha);
-    runner.distance = T.MathUtils.lerp(previous.distance, run.runner.distance, alpha);
-    runner.height = T.MathUtils.lerp(previous.height, run.runner.height, alpha);
-    runner.speed = T.MathUtils.lerp(previous.speed, run.runner.speed, alpha);
-    runner.side = T.MathUtils.lerp(previous.side, run.runner.side, alpha);
+    for (const key of POSE_FIELDS) {
+      runner[key] = T.MathUtils.lerp(previous[key] ?? 0, run.runner[key] ?? 0, alpha);
+    }
     const narrow = this.camera.aspect < 0.85;
     const distance = runner.distance;
     const y = ground(distance);
-    const running = Math.min(1, (Math.abs(runner.speed) + Math.abs(runner.side) * 0.6) / 6.3);
-    const travel = Math.hypot(distance - this.lastDistance, runner.x - this.lastX);
-    this.lastX = runner.x;
-    const lastStep = Math.floor(this.stride / Math.PI);
-    if (!run.falling && !run.stun && runner.height < 0.12 && travel < 1)
-      this.stride += travel * 4.1;
-    const jump = runner.height > 0.12;
-    const { root, body, head, eyes, ears, arms, legs, knees, boots, tail } = this.courier;
-    root.position.set(runner.x, y + runner.height, -distance);
-    root.rotation.y = T.MathUtils.damp(
-      root.rotation.y,
-      run.elapsed === 0 || run.result === 'win' ? Math.PI * 0.83 : -runner.side * 0.105,
-      9,
-      dt,
-    );
-    const bob = jump
-      ? 0
-      : 0.023 * Math.sin(this.time * 3) + Math.abs(Math.sin(this.stride)) * 0.1 * running;
-    body.position.y = T.MathUtils.damp(body.position.y, bob, 28, dt);
-    body.rotation.x = T.MathUtils.damp(
-      body.rotation.x,
-      run.stun ? 0.33 : run.falling ? 0.22 : -0.04 - running * 0.13,
-      13,
-      dt,
-    );
-    root.rotation.z = T.MathUtils.damp(
-      root.rotation.z,
-      run.falling ? -Math.sign(runner.side) * (1 - run.falling / 0.92) * 3.8 : -runner.side * 0.065,
-      17,
-      dt,
-    );
-    body.scale.y = T.MathUtils.damp(body.scale.y, run.stun > 0.46 ? 0.9 : 1, 19, dt);
-    head.rotation.x = -body.rotation.x * 0.47;
-    head.rotation.y = Math.sin(this.time * 1.5) * (1 - running) * 0.12;
-    const blink = Math.min(1, ((this.time + 0.8) % 4.3) / 0.19);
-    for (const eye of eyes) eye.scale.y = 1 - 0.94 * Math.sin(blink * Math.PI);
-    for (const [index, limb] of legs.entries()) {
-      const phase = this.stride + index * Math.PI;
-      const cycle = Math.cos(phase);
-      const swing = Math.max(0, -Math.sin(phase));
-      const forward = jump ? (index ? -0.17 : 0.24) : cycle * running * 0.24;
-      const lift = jump ? (index ? 0.1 : 0.23) : swing * swing * 0.2 * running;
-      // Solve hip and knee together so the stance boot follows the inclined deck.
-      const ankleDrop = 0.65 - 0.065 - forward * Math.tan(incline) - lift;
-      const bend = Math.acos(Math.min(1, Math.hypot(ankleDrop, forward) / 0.62));
-      limb.rotation.x = T.MathUtils.damp(
-        limb.rotation.x,
-        Math.atan2(forward, ankleDrop) + bend,
-        36,
-        dt,
-      );
-      knees[index].rotation.x = T.MathUtils.damp(knees[index].rotation.x, -2 * bend, 36, dt);
-      boots[index].rotation.x =
-        incline - limb.rotation.x - knees[index].rotation.x + swing * running * 0.27;
-      arms[index].rotation.x = T.MathUtils.damp(
-        arms[index].rotation.x,
-        jump ? -0.87 : -cycle * 0.76 * running,
-        26,
-        dt,
-      );
-      ears[index].rotation.x =
-        Math.sin(this.stride + index) * running * 0.14 +
-        Math.sin(this.time * 2.1 + index) * (1 - running) * 0.045 +
-        running * 0.19;
-    }
-    tail.rotation.y = Math.sin(this.time * (3 + running * 12)) * (0.21 + running * 0.35);
+    const shoeContact = this.motion.draw(runner, run, this.time, dt);
     this.shadow.position.set(runner.x, y + 0.025, -distance + 0.03);
     this.shadow.visible = !run.falling;
     this.shadow.scale.setScalar(Math.max(0.51, 1 - runner.height * 0.22));
@@ -468,31 +420,33 @@ export class ClimbView {
       if (close && !this.reducedMotion)
         this.shake = Math.min(0.32, this.shake + impact.strength * 0.17);
     }
-    const step = Math.floor(this.stride / Math.PI);
-    if (step !== lastStep && running > 0.45 && !jump && !run.falling) {
+    if (shoeContact) {
       this.addSparks(
         {
-          x: runner.x + (step % 2 ? 0.25 : -0.25),
+          x: runner.x + shoeContact.offset,
           distance: distance + 0.2,
           strength: 0.23,
           kind: 'barrel',
         },
-        3,
+        shoeContact.landing ? 9 : 3,
         true,
       );
     }
     this.shake = Math.max(0, this.shake - dt * 0.88);
     desired.set(
-      runner.x * (narrow ? 0.81 : 0.45),
-      y + (narrow ? 3.7 : 4.22),
+      runner.x * (narrow ? 0.92 : 0.62),
+      y + (narrow ? 3.7 : 4.22) + Math.max(0, runner.height) * 0.3,
       -distance + (narrow ? 8.25 : 8.95),
     );
     if (Math.abs(this.lastDistance - distance) > 12) this.camera.position.copy(desired);
     else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 7.8));
     this.lastDistance = distance;
     look.set(
-      runner.x * 0.35 + Math.sin(this.time * 57) * this.shake,
-      y + 3.02 + this.shake * Math.sin(this.time * 65),
+      runner.x * (narrow ? 0.85 : 0.5) + runner.side * 0.12 + Math.sin(this.time * 57) * this.shake,
+      y +
+        (narrow ? 2.81 : 3.02) +
+        Math.max(0, runner.height) * 0.35 +
+        this.shake * Math.sin(this.time * 65),
       -distance - 5.8,
     );
     this.camera.lookAt(look);

@@ -191,14 +191,19 @@ export function makeCourier() {
   ellipsoid(tail, rust, 0, -0.06, 0.16, 0.13, 0.12, 0.25).rotation.x = 0.3;
   ellipsoid(tail, trim, 0, -0.15, 0.43, 0.083, 0.085, 0.18).rotation.x = 0.26;
 
+  const elbows: T.Group[] = [];
   const arms = [-1, 1].map((side) => {
     const joint = new T.Group();
     joint.position.set(side * 0.462, 1.21, -0.025);
     joint.rotation.z = side * 0.15;
     body.add(joint);
-    ellipsoid(joint, bright, side * 0.051, -0.145, 0, 0.152, 0.236, 0.149);
-    ellipsoid(joint, rust, side * 0.07, -0.305, -0.017, 0.126, 0.163, 0.115);
-    ellipsoid(joint, trim, side * 0.08, -0.382, -0.012, 0.133, 0.112, 0.126);
+    ellipsoid(joint, bright, side * 0.051, -0.11, 0, 0.152, 0.18, 0.149);
+    const elbow = new T.Group();
+    elbow.position.set(side * 0.06, -0.218, 0);
+    joint.add(elbow);
+    elbows.push(elbow);
+    ellipsoid(elbow, rust, 0, -0.078, -0.012, 0.126, 0.113, 0.115);
+    ellipsoid(elbow, trim, side * 0.013, -0.166, -0.012, 0.133, 0.108, 0.126);
     return joint;
   });
   const knees: T.Group[] = [];
@@ -223,7 +228,7 @@ export function makeCourier() {
     ellipsoid(boot, ink, 0, -0.011, -0.074, 0.175, 0.043, 0.221);
     return joint;
   });
-  return { root, body, head, eyes, ears, arms, legs, knees, boots, tail };
+  return { root, body, head, eyes, ears, arms, elbows, legs, knees, boots, tail };
 }
 
 export function makeProps(): Record<DropKind, T.Group> {

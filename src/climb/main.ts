@@ -2,6 +2,7 @@ import { Sound } from '../audio/Sound';
 import {
   CLIMB_GIFTS,
   CLIMB_FRAME_MS,
+  CLIMB_JUMP_PATH,
   CLIMB_SOCKET,
   DROP_LABELS,
   type AudienceAction,
@@ -194,8 +195,99 @@ function start(view: ClimbView) {
   frame = requestAnimationFrame(tick);
 }
 
+function installJumpControl(canvas: HTMLCanvasElement, signal: AbortSignal) {
+  if (!demo && flags.get('control') !== '1') return;
+  let authorized = Boolean(demo);
+  let pending = false;
+  const jump = async () => {
+    if (demo) {
+      demo.jump(Date.now());
+    } else if (authorized && live && socket?.readyState === WebSocket.OPEN && !pending) {
+      pending = true;
+      try {
+        const response = await fetch(CLIMB_JUMP_PATH, { method: 'POST', signal });
+        if (response.status === 401) authorized = false;
+      } catch {
+        // The automatic runner continues through a brief connection interruption.
+      } finally {
+        pending = false;
+      }
+    }
+  };
+  canvas.style.touchAction = 'manipulation';
+  canvas.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event.isPrimary && event.button === 0) void jump();
+    },
+    { signal },
+  );
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.code !== 'Space' || event.repeat || event.target !== document.body) return;
+      event.preventDefault();
+      void jump();
+    },
+    { signal },
+  );
+  if (demo) return;
+
+  const form = document.createElement('form');
+  form.className = 'game-prompt jump-signin';
+  form.hidden = true;
+  form.innerHTML = `<span>Jump control</span>
+    <label>Broadcaster admin key<input name="key" type="password" required autocomplete="current-password"></label>
+    <button>Unlock tap to jump</button><p role="status"></p>`;
+  el('app').append(form);
+  const field = form.querySelector('input')!;
+  const feedback = form.querySelector('p')!;
+  const unlock = (authenticated: boolean) => {
+    authorized = authenticated;
+    form.hidden = authenticated;
+  };
+  void fetch('/api/teams/admin/session', { signal })
+    .then((response) => response.json())
+    .then((session) => unlock(session.authenticated === true))
+    .catch(() => {
+      if (!signal.aborted) unlock(false);
+    });
+  form.addEventListener(
+    'submit',
+    async (event) => {
+      event.preventDefault();
+      if (pending) return;
+      pending = true;
+      feedback.textContent = '';
+      try {
+        const response = await fetch('/api/teams/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: field.value }),
+          signal,
+        });
+        if (response.ok) {
+          form.reset();
+          unlock(true);
+        } else {
+          feedback.textContent =
+            response.status === 401 ? 'Incorrect admin key' : 'Try again shortly';
+        }
+      } catch {
+        feedback.textContent = 'Connection interrupted. Try again.';
+      } finally {
+        pending = false;
+      }
+    },
+    { signal },
+  );
+  signal.addEventListener('abort', () => form.remove(), { once: true });
+}
+
 try {
   const view = new ClimbView(el('ramp'), el('prop-labels'));
+  const controls = new AbortController();
+  installJumpControl(view.canvas, controls.signal);
   window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
   // iOS releases the screen lock when TikTok or another app takes the foreground.
   let screenLock: WakeLockSentinel | undefined;
@@ -229,6 +321,7 @@ try {
   start(view);
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
+      controls.abort();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pageshow', onVisibility);
       void screenLock?.release();

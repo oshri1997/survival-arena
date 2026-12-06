@@ -15,7 +15,7 @@ import {
 } from '../src/teams/contracts';
 import { Store } from './store';
 import { liveEventSchema, mappingSchema, type LiveBinding, type LiveEvent } from './live/contracts';
-import { CLIMB_FRAME_MS, CLIMB_SOCKET } from '../src/climb/contracts';
+import { CLIMB_FRAME_MS, CLIMB_JUMP_PATH, CLIMB_SOCKET } from '../src/climb/contracts';
 import { ClimbAudience } from './live/climb';
 import type { ConnectorStatus } from './live/euler';
 
@@ -218,6 +218,17 @@ export function createBattleServer(options: ServerOptions) {
         }
         if (!sameOrigin(req)) {
           respond(res, 403, { error: 'Origin rejected' });
+          return;
+        }
+        if (path === CLIMB_JUMP_PATH) {
+          if (!isAdmin(req)) {
+            respond(res, 401, { error: 'Admin login required' });
+          } else if (limited(req, 'climb-jump', 20)) {
+            respond(res, 429, { error: 'Too many jump requests' });
+          } else {
+            const accepted = climb.jump();
+            respond(res, accepted ? 200 : 409, { accepted });
+          }
           return;
         }
         if (path === '/api/teams/admin/login') {

@@ -35,6 +35,10 @@ export class ClimbAudience {
     return { type: 'status', live: Boolean(this.roomId) };
   }
 
+  jump() {
+    return this.run?.requestJump() ?? false;
+  }
+
   snapshot(action?: AudienceAction): ClimbStateMessage | undefined {
     if (!this.run) return;
     const { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result } = this.run;
