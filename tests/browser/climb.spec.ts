@@ -44,6 +44,12 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
     await page.route('https://avatar.example/test.png', (route) =>
       route.fulfill({ path: 'public/assets/gifts/5655.webp', contentType: 'image/webp' }),
     );
+    await page.addInitScript(() => {
+      new MutationObserver(() => {
+        const avatar = document.querySelector<HTMLImageElement>('.prop-label img');
+        if (avatar) document.documentElement.dataset.seenPropAvatar = avatar.src;
+      }).observe(document, { childList: true, subtree: true });
+    });
     await page.goto(url);
     await expect(page.locator('#ramp canvas')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('#live-state')).toHaveText('WAITING FOR LIVE');
@@ -72,8 +78,8 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await expect(page.locator('#live-state')).toHaveText('LIVE');
-    await expect(page.locator('.prop-label img').first()).toHaveAttribute(
-      'src',
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-seen-prop-avatar',
       'https://avatar.example/test.png',
     );
     await expect.poll(distance).toBeGreaterThan(before);
