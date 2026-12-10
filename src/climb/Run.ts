@@ -38,6 +38,7 @@ export interface FallingProp {
   previous: { x: number; distance: number; height: number; angle: number };
   trackShift: number;
   touched: boolean;
+  cleared?: boolean;
   source?: AudienceAction;
 }
 export interface Impact {
@@ -45,6 +46,7 @@ export interface Impact {
   distance: number;
   strength: number;
   kind: DropKind | 'fall';
+  hit?: { propId: number; giftSeries?: string };
 }
 
 export type RunFrame = Pick<
@@ -59,6 +61,7 @@ export type RunFrame = Pick<
   | 'stun'
   | 'falling'
   | 'result'
+  | 'dodges'
 >;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -81,6 +84,7 @@ export class Run {
   hold = 0;
   wins = 0;
   falls = 0;
+  dodges = 0;
   best = 0;
   round = 1;
   elapsed = 0;
@@ -220,13 +224,15 @@ export class Run {
     this.elapsed += dt;
     this.boost = Math.max(0, this.boost - dt);
     this.stun = Math.max(0, this.stun - dt);
+    const previousDistance = this.runner.distance;
     this.updateRunner(input, dt);
     this.audienceDelay -= dt;
     let action: AudienceAction | undefined;
     if (this.audienceDelay <= 0 && this.queue.length && this.props.length < 22) {
       const batch = this.queue.shift()!;
       if ((batch.count ?? 1) > 1) this.queue.push({ ...batch, count: batch.count! - 1 });
-      action = { effect: batch.effect, name: batch.name, avatar: batch.avatar };
+      const { count: _count, ...drop } = batch;
+      action = { avatar: undefined, ...drop };
       this.audienceDelay = 0.48;
       if (action.effect === 'boost') this.boost = Math.min(7, this.boost + 3.8);
       else {
@@ -239,7 +245,7 @@ export class Run {
         );
       }
     }
-    this.updateProps(dt);
+    this.updateProps(dt, previousDistance);
     this.best = Math.max(this.best, this.runner.distance);
     if (this.runner.distance >= SUMMIT - 0.04 && !this.stun && !this.falling) {
       this.hold = Math.min(HOLD_TIME, this.hold + dt);
@@ -292,7 +298,7 @@ export class Run {
     }
   }
 
-  private updateProps(dt: number) {
+  private updateProps(dt: number, previousDistance: number) {
     const runner = this.runner;
     for (let i = this.props.length - 1; i >= 0; i--) {
       const prop = this.props[i];
@@ -341,7 +347,21 @@ export class Run {
           distance: runner.distance,
           strength: spec.impulse / 15,
           kind: prop.kind,
+          hit: { propId: prop.id, giftSeries: prop.source?.giftSeries },
         });
+      } else if (
+        !prop.touched &&
+        !prop.cleared &&
+        !this.falling &&
+        !this.stun &&
+        prop.height === 0 &&
+        runner.height >= spec.height &&
+        prop.previous.distance >= previousDistance &&
+        prop.distance < runner.distance &&
+        Math.abs(prop.x - runner.x) < spec.width + 0.45
+      ) {
+        prop.cleared = true;
+        this.dodges++;
       }
     }
   }

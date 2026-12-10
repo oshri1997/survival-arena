@@ -1,4 +1,4 @@
-import { Run, STEP } from './Run';
+import { Run, STEP, SUMMIT } from './Run';
 
 function demoStartTime() {
   const now = Date.now();
@@ -16,9 +16,17 @@ function demoStartTime() {
 export class DemoClimb {
   readonly run = new Run();
   readonly previous = { ...this.run.runner };
-  private readonly startedAt = demoStartTime();
+  private readonly startedAt: number;
   private steps = 0;
   private roundSteps = 0;
+
+  constructor(private readonly rehearsal = false) {
+    this.startedAt = rehearsal ? Date.now() : demoStartTime();
+    if (rehearsal) {
+      this.run.runner.distance = SUMMIT - 42;
+      Object.assign(this.previous, this.run.runner);
+    }
+  }
 
   jump(now: number) {
     this.advance(now);
@@ -39,7 +47,8 @@ export class DemoClimb {
         Object.assign(this.previous, this.run.runner);
         this.run.step(this.run.autoInput());
         this.steps++;
-        if (!this.roundSteps && this.run.round === 2) this.roundSteps = this.steps;
+        if (!this.rehearsal && !this.roundSteps && this.run.round === 2)
+          this.roundSteps = this.steps;
         if (this.run.runner.distance + 2 < this.previous.distance)
           Object.assign(this.previous, this.run.runner);
       }

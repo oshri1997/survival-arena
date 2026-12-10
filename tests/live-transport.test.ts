@@ -472,7 +472,7 @@ test('Summit Rush relays likes, follows and gift increments while ignoring chat 
       { type: 'action', action: { name: 'Viewer', effect: 'hauler' } },
       ...['hauler', 'hauler'].map((effect) => ({
         type: 'action',
-        action: { name: 'Viewer', effect, count: 150 },
+        action: { name: 'Viewer', effect, count: 150, giftSeries: 'streak' },
       })),
     ]),
   );
@@ -496,9 +496,9 @@ test('Summit Rush relays likes, follows and gift increments while ignoring chat 
   );
   await vi.waitFor(() =>
     expect(messages.slice(-5)).toEqual(
-      otherGifts.map(([, effect, count]) => ({
+      otherGifts.map(([id, effect, count]) => ({
         type: 'action',
-        action: { name: 'Viewer', effect, count },
+        action: { name: 'Viewer', effect, count, giftSeries: 'summit-' + id },
       })),
     ),
   );
@@ -549,7 +549,10 @@ test('Summit Rush advances and applies gifts with the broadcaster disconnected',
   expect(after.frame.runner.distance).toBeGreaterThan(before.frame.runner.distance + 0.5);
   expect(after.frame.props).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ kind: 'tourbus', source: { name: 'Viewer', effect: 'tourbus' } }),
+      expect.objectContaining({
+        kind: 'tourbus',
+        source: { name: 'Viewer', effect: 'tourbus', giftSeries: 'phone-away-gift' },
+      }),
     ]),
   );
   app.live.status({ state: 'ended', attempt: 0, invalid: 0, ignored: 0, giftsEnabled: true });

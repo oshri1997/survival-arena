@@ -126,3 +126,25 @@ test('a full unaided 3 km climb has no generated hazards or early win', () => {
   for (let i = 0; i < 60 * 11; i++) run.step(run.autoInput());
   expect(run.wins).toBe(1);
 });
+
+test('runner collisions identify the obstacle and gift while a jump counts a clean dodge once', () => {
+  const run = new Run(() => 0.5);
+  run.runner.distance = 60;
+  run.drop('boulder', 0, 60, { effect: 'boulder', name: 'Viewer', giftSeries: 'gift-1' });
+  run.props[0].height = 0.1;
+  run.props[0].dropSpeed = 10;
+  run.step({ ...idle, drive: 1 });
+  expect(run.impacts.map((impact) => impact.hit)).toEqual([
+    undefined,
+    { propId: 1, giftSeries: 'gift-1' },
+  ]);
+
+  run.restart();
+  run.runner.distance = 60;
+  run.runner.height = 1.8;
+  run.drop('boulder', 0, 60);
+  run.props[0].height = 0;
+  for (let i = 0; i < 5; i++) run.step({ ...idle, drive: 1 });
+  expect(run.dodges).toBe(1);
+  expect(run.impacts).toEqual([]);
+});

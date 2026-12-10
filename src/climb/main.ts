@@ -1,15 +1,17 @@
-import { Sound } from '../audio/Sound';
+import { ClimbAudio } from './Audio';
 import {
   CLIMB_GIFTS,
   CLIMB_JUMP_PATH,
   CLIMB_SOCKET,
   DROP_LABELS,
+  JUNO_LINES,
+  type JunoCue,
   type AudienceAction,
   type ClimbMessage,
 } from './contracts';
 import { DemoClimb } from './Demo';
 import { LiveMotion } from './LiveMotion';
-import { summitStage, Run, SUMMIT, type RunFrame } from './Run';
+import { summitStage, Run, HOLD_TIME, SUMMIT, type RunFrame } from './Run';
 import { ClimbView } from './View';
 import './style.css';
 
@@ -21,33 +23,36 @@ document.getElementById('app')!.innerHTML = `
   <div class="vignette"></div>
   <header class="race-hud">
     <div class="identity"><i aria-hidden="true"></i><h1>SUMMIT <em>RUSH</em></h1><span id="live-state">WAITING FOR LIVE</span></div>
-    <div id="hold" class="countdown" hidden><b id="clock" class="holding"></b><small>HOLD THE TOP</small></div>
-    <div class="stats"><b id="wins">0</b><small>WINS</small></div>
+    <div class="stats"><div><b id="wins">0</b><small>WINS</small></div><button id="sound-toggle" type="button" aria-pressed="false" aria-label="Enable game sound">🔇</button></div>
     <div class="progress">
       <span>SUMMIT</span><div class="meter"><i id="progress"></i></div><b id="distance">0 / ${SUMMIT} m</b>
     </div>
-  </header>
-  <section id="start-prompt" class="game-prompt" hidden></section>
-  <section id="race-result" class="game-prompt result" role="status" hidden>
-    <span id="result-title"></span><p id="result-description"></p>
-  </section>
-  <aside id="action" class="action" role="status" hidden>
-    <img id="action-avatar" alt="" hidden><div><b id="action-name"></b><small id="action-effect"></small></div>
-  </aside>
-  <footer class="race-footer">
     <section class="audience" aria-label="TikTok viewer controls">
       <p><b>10 likes</b> drop a boulder <span>·</span> <b>Follow</b> drops a hauler</p>
       <ul>${CLIMB_GIFTS.map((gift) => `<li><img src="/assets/gifts/${gift.icon}.webp" alt=""><span><b>${gift.name}</b><small>${gift.label}</small></span></li>`).join('')}</ul>
     </section>
-  </footer>
+    <aside id="action" class="action" role="status" hidden>
+      <img id="action-avatar" alt="" hidden><div><b id="action-name"></b><small id="action-effect"></small></div>
+    </aside>
+  </header>
+  <section id="hold" class="countdown" aria-label="Summit countdown" hidden>
+    <small>HOLD THE TOP</small><div class="countdown-ring"><b id="clock"></b></div>
+    <span id="hold-time"></span>
+  </section>
+  <div id="juno-caption" class="juno-caption" role="status" hidden></div>
+  <section id="start-prompt" class="game-prompt" hidden></section>
+  <section id="race-result" class="game-prompt result" role="status" hidden>
+    <span id="result-title"></span><p id="result-description"></p>
+  </section>
 `;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const demo = flags.get('demo') === '1' ? new DemoClimb() : undefined;
+const rehearsal = flags.get('rehearsal') === '1';
+const demo = flags.get('demo') === '1' ? new DemoClimb(rehearsal) : undefined;
 let run: RunFrame = demo?.run ?? new Run();
 const motion = new LiveMotion();
 if (demo) el('live-state').textContent = 'DEMO';
-const sound = new Sound();
+const sound = new ClimbAudio();
 let stopped = false;
 let socket: WebSocket | undefined;
 let reconnect: ReturnType<typeof setTimeout> | undefined;
@@ -56,6 +61,27 @@ let actionUntil = 0;
 let frame = 0;
 let lastResult: Run['result'];
 let live = false;
+let awaitingFrame = true;
+let lastHold = 0;
+let lastDodges = 0;
+let lastStage = 0;
+let lastImpactAt = -Infinity;
+let captionUntil = 0;
+let nextSpeechAt = 0;
+const acknowledgedGifts = new Set<string>();
+
+function react(cue: JunoCue, urgent = false) {
+  const now = performance.now();
+  if (now < nextSpeechAt && !urgent) return false;
+  nextSpeechAt = now + (cue === 'hit' || cue === 'hardHit' ? 2700 : 13000);
+  const caption = el('juno-caption');
+  caption.textContent = JUNO_LINES[cue];
+  caption.dataset.cue = cue;
+  caption.hidden = false;
+  captionUntil = now + (cue === 'hit' ? 1050 : 3100);
+  sound.speak(cue);
+  return true;
+}
 
 function updateLive(value: boolean) {
   if (live !== value) {
@@ -63,6 +89,9 @@ function updateLive(value: boolean) {
     motion.reset();
     el('action').hidden = true;
     actionUntil = 0;
+    captionUntil = 0;
+    nextSpeechAt = 0;
+    acknowledgedGifts.clear();
   }
   live = value;
   el('live-state').textContent = live ? 'LIVE' : 'WAITING FOR LIVE';
@@ -87,7 +116,17 @@ function connect() {
       else if (message.type === 'state' && live) {
         motion.receive(run, message.frame, performance.now());
         run = message.frame;
+        if (awaitingFrame) {
+          lastHold = run.hold;
+          lastDodges = run.dodges;
+          awaitingFrame = false;
+        }
         if (message.action) notice(message.action);
+      } else if (message.type === 'reaction' && live) {
+        const header = el('app');
+        header.classList.remove('crowd-burst');
+        requestAnimationFrame(() => header.classList.add('crowd-burst'));
+        react(message.cue, true);
       }
     } catch {
       // Ignore malformed frames and keep the local run playable.
@@ -107,6 +146,7 @@ function disconnect() {
   const connection = socket;
   socket = undefined;
   motion.reset();
+  awaitingFrame = true;
   run.impacts.length = 0;
   if (live) {
     el('live-state').textContent = 'RECONNECTING';
@@ -125,13 +165,22 @@ function notice(action: AudienceAction) {
     action.effect === 'boost' ? 'Speed boost' : DROP_LABELS[action.effect];
   el('action').hidden = false;
   actionUntil = performance.now() + 2700;
-  if (action.effect === 'boost') sound.play('gift');
 }
 
 function renderHud(now: number) {
   const showHold = run.hold > 0 && !run.result;
   el('hold').hidden = !showHold;
-  if (showHold) el('clock').textContent = String(summitStage(run.hold));
+  const stage = showHold ? summitStage(run.hold) : 0;
+  if (showHold) {
+    el('hold').style.setProperty('--hold-progress', `${(run.hold / HOLD_TIME) * 360}deg`);
+    const seconds = Math.ceil(HOLD_TIME - run.hold);
+    el('hold-time').textContent = `${seconds}s remaining`;
+    if (stage !== lastStage) el('clock').textContent = String(stage);
+  }
+  lastStage = stage;
+  if (showHold && lastHold === 0) react('summit', true);
+  if (lastHold >= 6 && run.hold === 0 && !run.result && live) react('summitLost', true);
+  lastHold = showHold ? run.hold : 0;
   el('wins').textContent = String(run.wins);
   el('distance').textContent = `${Math.floor(run.runner.distance)} / ${SUMMIT} m`;
   el('progress').style.width = `${(run.runner.distance / SUMMIT) * 100}%`;
@@ -140,11 +189,13 @@ function renderHud(now: number) {
     if (run.result === 'win') {
       el('result-title').textContent = 'Summit reached';
       el('result-description').textContent = '+1 win · Next run in a moment';
-      sound.play('wave');
+      react('win', true);
+      sound.effect('win');
     }
     lastResult = run.result;
   }
   if (now >= actionUntil) el('action').hidden = true;
+  if (now >= captionUntil) el('juno-caption').hidden = true;
 }
 
 function start(view: ClimbView) {
@@ -154,10 +205,33 @@ function start(view: ClimbView) {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
     const alpha = demo ? demo.advance(Date.now()) : motion.alpha(now);
-    const impact = run.impacts.find((item) => Math.abs(item.distance - run.runner.distance) < 13);
-    if (impact)
-      sound.play(impact.kind === 'fall' ? 'defeat' : impact.kind === 'meteor' ? 'nova' : 'hit');
     view.draw(run, demo?.previous ?? motion.previous ?? run.runner, alpha, dt);
+    const hit = run.impacts.find(
+      (item) => item.hit && Math.abs(item.distance - run.runner.distance) < 5,
+    );
+    if (hit?.hit) {
+      const { giftSeries, propId } = hit.hit;
+      const badge = document.querySelector(`[data-prop-id="${propId}"]`);
+      badge?.classList.add('prop-hit');
+      if (giftSeries && !acknowledgedGifts.has(giftSeries) && react('giftHit')) {
+        acknowledgedGifts.add(giftSeries);
+        if (acknowledgedGifts.size > 512)
+          acknowledgedGifts.delete(acknowledgedGifts.values().next().value!);
+      } else react(hit.strength >= 1 ? 'hardHit' : 'hit');
+    } else if (run.dodges > lastDodges) react('dodge');
+    lastDodges = run.dodges;
+    if (
+      now - lastImpactAt > 160 &&
+      run.impacts.some((item) => Math.abs(item.distance - run.runner.distance) < 13)
+    ) {
+      sound.effect('impact');
+      lastImpactAt = now;
+    }
+    sound.tick(
+      Boolean(demo || (live && !awaitingFrame)) && !run.result,
+      run.runner.distance >= SUMMIT - 100,
+      run.hold,
+    );
     run.impacts.length = 0;
     if (now - lastHud > 45) {
       renderHud(now);
@@ -261,7 +335,18 @@ try {
   const view = new ClimbView(el('ramp'), el('prop-labels'));
   const controls = new AbortController();
   installJumpControl(view.canvas, controls.signal);
-  window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
+  const audioButton = el<HTMLButtonElement>('sound-toggle');
+  audioButton.addEventListener(
+    'click',
+    () => {
+      const enabled = sound.toggle();
+      audioButton.textContent = enabled ? '🔊' : '🔇';
+      audioButton.setAttribute('aria-pressed', String(enabled));
+      audioButton.setAttribute('aria-label', enabled ? 'Mute game sound' : 'Enable game sound');
+    },
+    { signal: controls.signal },
+  );
+  document.addEventListener('pointerdown', () => sound.resume(), { signal: controls.signal });
   // iOS releases the screen lock when TikTok or another app takes the foreground.
   let screenLock: WakeLockSentinel | undefined;
   const keepAwake = async () => {
@@ -282,8 +367,11 @@ try {
   };
   void keepAwake();
   const onVisibility = () => {
-    if (document.hidden) disconnect();
-    else {
+    if (document.hidden) {
+      sound.pause();
+      disconnect();
+    } else {
+      sound.resume();
       void keepAwake();
       connect();
     }
@@ -301,6 +389,7 @@ try {
       stopped = true;
       cancelAnimationFrame(frame);
       disconnect();
+      sound.close();
       view.dispose();
     });
   }

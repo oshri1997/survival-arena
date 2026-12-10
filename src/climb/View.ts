@@ -238,6 +238,7 @@ export class ClimbView {
     if (prop.source) {
       const label = document.createElement('span');
       label.className = 'prop-label';
+      label.dataset.propId = String(prop.id);
       const badge = document.createElement('b');
       badge.textContent = Array.from(prop.source.name)[0] || '★';
       if (prop.source.avatar) {

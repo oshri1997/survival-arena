@@ -14,6 +14,8 @@ type Receipt = EventResult & { duplicate: boolean };
 export class ClimbAudience {
   private roomId?: string;
   private likes = 0;
+  private likeBurst: { at: number; viewer: string; count: number }[] = [];
+  private nextCrowdReaction = 0;
   private run?: Run;
   private lastTick = 0;
   private accumulator = 0;
@@ -25,6 +27,8 @@ export class ClimbAudience {
     if (this.roomId && roomId) this.send({ type: 'status', live: false });
     this.roomId = roomId;
     this.likes = 0;
+    this.likeBurst = [];
+    this.nextCrowdReaction = 0;
     this.run = roomId ? new Run() : undefined;
     this.lastTick = performance.now();
     this.accumulator = 0;
@@ -41,10 +45,11 @@ export class ClimbAudience {
 
   snapshot(action?: AudienceAction): ClimbStateMessage | undefined {
     if (!this.run) return;
-    const { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result } = this.run;
+    const { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result, dodges } =
+      this.run;
     return {
       type: 'state',
-      frame: { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result },
+      frame: { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result, dodges },
       action,
     };
   }
@@ -63,15 +68,17 @@ export class ClimbAudience {
     run.impacts.length = 0;
   }
 
-  accept(event: LiveEvent, binding: LiveBinding, result: Receipt) {
+  accept(event: LiveEvent, binding: LiveBinding, result: Receipt, now = performance.now()) {
     if (!result.accepted || result.duplicate || event.roomId !== this.roomId) return;
     let effect: AudienceAction['effect'];
     let count = 1;
+    let giftSeries: string | undefined;
     switch (event.type) {
       case 'follow':
         effect = 'hauler';
         break;
       case 'like': {
+        this.trackLikeBurst(event.viewer.id, event.count, now);
         const accumulated = this.likes + event.count;
         this.likes = accumulated % 10;
         count = Math.floor(accumulated / 10);
@@ -92,6 +99,7 @@ export class ClimbAudience {
         if (!gift) return;
         effect = gift.effect;
         count = gift.units * result.details.requested;
+        giftSeries = event.seriesId ?? event.id;
         break;
       }
       default:
@@ -102,9 +110,21 @@ export class ClimbAudience {
       effect,
       name,
       avatar,
+      ...(giftSeries ? { giftSeries } : {}),
       ...(count > 1 || event.type === 'like' ? { count } : {}),
     };
     this.run?.offer(action);
     this.send({ type: 'action', action });
+  }
+
+  private trackLikeBurst(viewer: string, count: number, now: number) {
+    if (now < this.nextCrowdReaction) return;
+    this.likeBurst = this.likeBurst.filter(({ at }) => now - at <= 8000).slice(-511);
+    this.likeBurst.push({ at: now, viewer, count });
+    if (new Set(this.likeBurst.map((like) => like.viewer)).size < 3) return;
+    if (this.likeBurst.reduce((sum, like) => sum + like.count, 0) < 30) return;
+    this.likeBurst = [];
+    this.nextCrowdReaction = now + 22000;
+    this.send({ type: 'reaction', cue: 'crowd' });
   }
 }

@@ -52,10 +52,24 @@ export type AudienceAction = {
   name: string;
   avatar?: string;
   count?: number;
+  giftSeries?: string;
 };
+
+export const JUNO_LINES = {
+  hit: 'Oof!',
+  hardHit: 'Ouch! That one hurt!',
+  dodge: 'You almost got me!',
+  crowd: 'Whoa! You really want me off this mountain!',
+  giftHit: 'Wait, who dropped THAT on me?',
+  summit: 'Made it! Now I just have to stay up here.',
+  summitLost: 'No! I was right there!',
+  win: 'Yes! We made it!',
+} as const;
+export type JunoCue = keyof typeof JUNO_LINES;
 
 export type ClimbStateMessage = { type: 'state'; frame: RunFrame; action?: AudienceAction };
 export type ClimbMessage =
   | { type: 'status'; live: boolean }
   | { type: 'action'; action: AudienceAction }
+  | { type: 'reaction'; cue: 'crowd' }
   | ClimbStateMessage;

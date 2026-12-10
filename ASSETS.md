@@ -39,3 +39,5 @@ The LIVE redesign brightens the floor, increases character scale, gives enemies 
 `public/assets/gifts/*.webp` contains ten original AI-generated illustrations created for the gift guide, packaged as individual transparent 96 × 96 icons. The file names use TikTok gift IDs verified against the [Euler Stream catalog](https://www.eulerstream.com/docs/tiktok-gifts-list).
 
 Summit Rush also includes an original illustrated Heart Me badge (7934) and a mountain Home Screen icon. The six vehicle models and the courier tail are original procedural meshes.
+
+The eight original Juno lines in `public/assets/juno/` are synthetic English performances generated with the [Apache-2.0 Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M) and its `am_puck` voice. The shipped clips are self-contained MP3s. The original melody, heartbeat and other audio effects are synthesized by `src/climb/Audio.ts`.

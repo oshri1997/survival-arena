@@ -9,7 +9,9 @@ test('the runner climbs automatically with only the spectator HUD on screen', as
   await page.goto('/climb.html?demo=1');
   await expect(page.locator('#ramp canvas')).toBeVisible();
   await expect(page.locator('#distance')).toHaveText(/^[1-9]\d* \/ 3000 m$/);
-  await expect(page.locator('button,summary')).toHaveCount(0);
+  await expect(page.locator('button,summary')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Enable game sound' })).toBeVisible();
+  await expect(page.locator('.race-hud .audience li')).toHaveCount(6);
   await expect(page.locator('#wins')).toHaveText('0');
   await expect(page.locator('#hold')).toBeHidden();
   await expect(page.locator('.audience')).toContainText('10 likes');
@@ -136,4 +138,42 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
   } finally {
     await app.close();
   }
+});
+
+test('summit rehearsal shows the center countdown and plays Juno after a tap', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const original = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = new Proxy(original, {
+      apply(target, context, args) {
+        document.documentElement.dataset.voicePlayed = 'yes';
+        return Reflect.apply(target, context, args);
+      },
+    });
+  });
+  const start = new Date();
+  await page.clock.setFixedTime(start);
+  await page.goto('/climb.html?demo=1&rehearsal=1');
+  await expect(page.locator('#ramp canvas')).toBeVisible();
+  const clip = page.waitForResponse('**/assets/juno/summit.mp3');
+  await page.getByRole('button', { name: 'Enable game sound' }).click();
+  expect((await clip).ok()).toBe(true);
+  await expect(page.getByRole('button', { name: 'Mute game sound' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.clock.setFixedTime(new Date(+start + 11100));
+  await expect(page.locator('#clock')).toHaveText('3');
+  await expect(page.locator('#juno-caption')).toContainText('Made it!');
+  await expect(page.locator('html')).toHaveAttribute('data-voice-played', 'yes');
+  const gifts = (await page.locator('.audience').boundingBox())!;
+  const timer = (await page.locator('#hold').boundingBox())!;
+  expect(gifts.y + gifts.height).toBeLessThan(timer.y);
+  expect(timer.y + timer.height / 2).toBeGreaterThan(844 * 0.4);
+  await page.clock.setFixedTime(new Date(+start + 14500));
+  await expect(page.locator('#clock')).toHaveText('2');
+  await page.clock.setFixedTime(new Date(+start + 17800));
+  await expect(page.locator('#clock')).toHaveText('1');
+  await page.clock.setFixedTime(new Date(+start + 21000));
+  await expect(page.locator('#wins')).toHaveText('1');
 });

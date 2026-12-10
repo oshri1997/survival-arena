@@ -416,6 +416,7 @@ export function createBattleServer(options: ServerOptions) {
           '.svg': 'image/svg+xml',
           '.ttf': 'font/ttf',
           '.webp': 'image/webp',
+          '.mp3': 'audio/mpeg',
           '.txt': 'text/plain',
         };
         res.writeHead(200, {
