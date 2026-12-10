@@ -23,7 +23,7 @@ document.getElementById('app')!.innerHTML = `
   <div class="vignette"></div>
   <header class="race-hud">
     <div class="identity"><i aria-hidden="true"></i><h1>SUMMIT <em>RUSH</em></h1><span id="live-state">WAITING FOR LIVE</span></div>
-    <div class="stats"><div><b id="wins">0</b><small>WINS</small></div><button id="sound-toggle" type="button" aria-pressed="false" aria-label="Enable game sound">🔇</button></div>
+    <div class="stats"><b id="wins">0</b><small>WINS</small></div>
     <div class="progress">
       <span>SUMMIT</span><div class="meter"><i id="progress"></i></div><b id="distance">0 / ${SUMMIT} m</b>
     </div>
@@ -48,7 +48,8 @@ document.getElementById('app')!.innerHTML = `
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const rehearsal = flags.get('rehearsal') === '1';
-const demo = flags.get('demo') === '1' ? new DemoClimb(rehearsal) : undefined;
+const impactPreview = flags.get('impact') === '1';
+const demo = flags.get('demo') === '1' ? new DemoClimb(rehearsal, impactPreview) : undefined;
 let run: RunFrame = demo?.run ?? new Run();
 const motion = new LiveMotion();
 if (demo) el('live-state').textContent = 'DEMO';
@@ -210,9 +211,7 @@ function start(view: ClimbView) {
     lastTime = now;
     const alpha = demo ? demo.advance(Date.now()) : motion.alpha(now);
     view.draw(run, demo?.previous ?? motion.previous ?? run.runner, alpha, dt);
-    const hit = run.impacts.find(
-      (item) => item.hit && Math.abs(item.distance - run.runner.distance) < 5,
-    );
+    const hit = run.impacts.find((item) => item.hit);
     if (hit?.hit) {
       const { giftSeries, propId } = hit.hit;
       const badge = document.querySelector(`[data-prop-id="${propId}"]`);
@@ -339,18 +338,10 @@ try {
   const view = new ClimbView(el('ramp'), el('prop-labels'));
   const controls = new AbortController();
   installJumpControl(view.canvas, controls.signal);
-  const audioButton = el<HTMLButtonElement>('sound-toggle');
-  audioButton.addEventListener(
-    'click',
-    () => {
-      const enabled = sound.toggle();
-      audioButton.textContent = enabled ? '🔊' : '🔇';
-      audioButton.setAttribute('aria-pressed', String(enabled));
-      audioButton.setAttribute('aria-label', enabled ? 'Mute game sound' : 'Enable game sound');
-    },
-    { signal: controls.signal },
-  );
-  document.addEventListener('pointerdown', () => sound.resume(), { signal: controls.signal });
+  sound.resume();
+  for (const event of ['pointerup', 'touchend', 'keydown']) {
+    document.addEventListener(event, () => sound.resume(), { signal: controls.signal });
+  }
   // iOS releases the screen lock when TikTok or another app takes the foreground.
   let screenLock: WakeLockSentinel | undefined;
   const keepAwake = async () => {

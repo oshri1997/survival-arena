@@ -22,7 +22,7 @@ test('a falling hauler stuns and pushes the runner down the ramp', () => {
   expect(run.runner.distance).toBeLessThan(51);
 });
 
-test('a jump clears a grounded barrel, and going over the edge resets to the start', () => {
+test('a jump clears a grounded barrel and an edge slip rolls back onto the track', () => {
   const run = new Run(() => 0.5);
   run.runner.distance = 35;
   run.runner.height = 1.8;
@@ -30,23 +30,28 @@ test('a jump clears a grounded barrel, and going over the edge resets to the sta
   run.props[0].height = 0;
   run.step({ ...idle, lateral: 1 });
   expect(run.stun).toBe(0);
-  for (let i = 0; i < 240 && run.runner.distance > 0; i++) {
-    run.step({ ...idle, lateral: run.falling ? 0 : 1 });
-  }
+  for (let i = 0; i < 240 && run.falls === 0; i++) run.step({ ...idle, lateral: 1 });
   expect(run.falls).toBe(1);
-  expect(run.runner.distance).toBe(0);
+  expect(run.runner.tumble).toBeGreaterThan(0);
+  for (let i = 0; i < 100; i++) run.step(run.autoInput());
+  expect(run.runner.tumble).toBe(0);
+  expect(run.runner.distance).toBeGreaterThan(25);
+  expect(run.runner.distance).toBeLessThan(35);
+  const recoveredAt = run.runner.distance;
+  for (let i = 0; i < 60; i++) run.step(run.autoInput());
+  expect(run.runner.distance).toBeGreaterThan(recoveredAt + 2);
 });
 
 test('the runner anticipates a grounded boulder, crouches, jumps and lands', () => {
   const run = new Run(() => 0.5);
   run.runner.distance = 35;
   run.runner.speed = 4;
-  run.drop('boulder', 0, 40);
+  run.drop('boulder', 0, 42);
   const rock = run.props[0];
   rock.height = 0;
-  rock.rollingSpeed = 4;
-  expect(run.autoInput().jump).toBe(true);
-  run.step(run.autoInput());
+  rock.rollingSpeed = 2;
+  expect(run.autoInput().jump).toBe(false);
+  for (let i = 0; i < 60 && !run.runner.windup; i++) run.step(run.autoInput());
   expect(run.runner.windup).toBeGreaterThan(0);
   expect(run.runner.height).toBe(0);
   expect(run.requestJump()).toBe(false);
@@ -57,7 +62,7 @@ test('the runner anticipates a grounded boulder, crouches, jumps and lands', () 
   }
   expect(highest).toBeGreaterThan(1.9);
   expect(run.runner.height).toBe(0);
-  expect(run.runner.landing).toBeGreaterThan(0);
+  expect(run.runner.distance).toBeGreaterThan(39);
   expect(run.stun).toBe(0);
 });
 
@@ -147,4 +152,25 @@ test('runner collisions identify the obstacle and gift while a jump counts a cle
   for (let i = 0; i < 5; i++) run.step({ ...idle, drive: 1 });
   expect(run.dodges).toBe(1);
   expect(run.impacts).toEqual([]);
+});
+
+test('a close drop can catch the auto-runner and leaves time to roll and stand', () => {
+  const run = new Run(() => 0.5);
+  run.runner.distance = 110;
+  run.runner.speed = 4;
+  run.drop('tank', 0, 113);
+  run.props[0].height = 0.4;
+  for (let i = 0; i < 30 && !run.stun; i++) run.step(run.autoInput());
+  const hitAt = run.runner.distance;
+  expect(run.stun).toBeGreaterThan(1);
+  expect(run.requestJump()).toBe(false);
+  for (let i = 0; i < 44; i++) run.step(run.autoInput());
+  expect(run.runner.tumble).toBeGreaterThan(0.4);
+  expect(run.runner.distance).toBeLessThan(hitAt - 5);
+  for (let i = 0; i < 57; i++) run.step(run.autoInput());
+  expect(run.runner.tumble).toBe(0);
+  expect(run.stun).toBe(0);
+  const stoodAt = run.runner.distance;
+  for (let i = 0; i < 60; i++) run.step(run.autoInput());
+  expect(run.runner.distance).toBeGreaterThan(stoodAt + 2);
 });

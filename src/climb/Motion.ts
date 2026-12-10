@@ -14,6 +14,7 @@ export class CourierMotion {
   private previousX = 0;
   private previousDistance = 0;
   private airborne = false;
+  private tumblePhase = 0;
 
   constructor(private readonly rig: ReturnType<typeof makeCourier>) {}
 
@@ -23,6 +24,18 @@ export class CourierMotion {
     const travel = Math.hypot(distance - this.previousDistance, x - this.previousX);
     this.previousDistance = distance;
     this.previousX = x;
+    if (runner.tumble > 0) {
+      const contact = this.tumblePhase < 0.34 && runner.tumble >= 0.34;
+      this.tumblePhase = runner.tumble;
+      this.tumble(runner, dt);
+      this.previousDistance = distance;
+      this.airborne = false;
+      this.pace = 0;
+      if (contact) return { offset: 0, landing: true };
+      return;
+    }
+    this.tumblePhase = 0;
+    root.rotation.x = 0;
     const flying = height > 0.03 || jumpSpeed > 0.1;
     const landed = this.airborne && !flying && landing > 0 && travel < 2 && !run.falling;
     this.airborne = flying;
@@ -43,12 +56,7 @@ export class CourierMotion {
 
     root.position.set(x, ground(distance) + height, -distance);
     root.rotation.y = MathUtils.damp(root.rotation.y, facingCrowd ? Math.PI * 0.83 : -turn, 8, dt);
-    root.rotation.z = MathUtils.damp(
-      root.rotation.z,
-      run.falling ? -Math.sign(side) * (1 - run.falling / 0.92) * 3.8 : -bank * 0.4,
-      12,
-      dt,
-    );
+    root.rotation.z = MathUtils.damp(root.rotation.z, -bank * 0.4, 12, dt);
     const bounce = (1 - Math.cos(this.stride * 2)) * 0.031 * pace;
     body.position.y = MathUtils.damp(
       body.position.y,
@@ -59,7 +67,7 @@ export class CourierMotion {
     body.position.x = MathUtils.damp(body.position.x, rhythm * 0.035 * pace + bank * 0.08, 13, dt);
     body.rotation.x = MathUtils.damp(
       body.rotation.x,
-      run.stun ? 0.33 : -0.1 - pace * 0.13 - prep * 0.28 - compress * 0.28 + airborneTuck * 0.17,
+      -0.1 - pace * 0.13 - prep * 0.28 - compress * 0.28 + airborneTuck * 0.17,
       13,
       dt,
     );
@@ -152,5 +160,48 @@ export class CourierMotion {
     if (step !== stepBefore && pace > 0.45 && !flying && !run.falling) {
       return { offset: step % 2 ? 0.25 : -0.25, landing: false };
     }
+  }
+  private tumble(runner: RunFrame['runner'], dt: number) {
+    const { root, body, head, eyes, ears, arms, elbows, legs, knees, boots, tail } = this.rig;
+    const progress = runner.tumble;
+    const smooth = (start: number, end: number) => MathUtils.smoothstep(progress, start, end);
+    const recoil = smooth(0, 0.1) * (1 - smooth(0.12, 0.28));
+    const tuck = smooth(0.09, 0.29) * (1 - smooth(0.59, 0.76));
+    const brace = smooth(0.55, 0.72) * (1 - smooth(0.79, 0.99));
+    const rotation = CYCLE * smooth(0.1, 0.7) + recoil * 0.22 - brace * 0.23;
+
+    // Rotate around the curled body. A root at the soles would send the head through the deck.
+    const pivot = 1.03;
+    root.rotation.order = 'YXZ';
+    root.rotation.y = MathUtils.damp(root.rotation.y, 0, 7, dt);
+    root.rotation.x = incline * tuck + rotation;
+    root.rotation.z = -runner.side * (0.04 + tuck * 0.055);
+    const pitch = root.rotation.x;
+    root.position.set(
+      runner.x,
+      ground(runner.distance) + pivot * (1 - Math.cos(pitch)) + recoil * 0.24 - brace * 0.08,
+      -runner.distance - pivot * Math.sin(pitch),
+    );
+    body.position.set(0, -tuck * 0.13 - brace * 0.17, 0);
+    body.rotation.set(recoil * 0.35 - tuck * 0.33 - brace * 0.38, 0, 0);
+    body.scale.y = 1 - tuck * 0.06;
+    head.rotation.set(tuck * 0.36 - brace * 0.26, 0, 0);
+    for (const eye of eyes) eye.scale.y = 1 - tuck * 0.78;
+    for (let i = 0; i < arms.length; i++) {
+      const armSide = i === 0 ? -1 : 1;
+      arms[i].rotation.set(
+        -recoil * 0.75 - tuck * 0.81 - brace * (i ? 0.64 : 1.47),
+        0,
+        armSide * (0.15 + recoil * 0.84 + brace * 0.13),
+      );
+      elbows[i].rotation.x = -0.45 - tuck * 0.65 + brace * 0.38;
+      legs[i].position.y = 0.65 + body.position.y;
+      legs[i].rotation.x = recoil * (i ? 0.25 : 0.57) + tuck * 1.45 + brace * (i ? 1.35 : 0.45);
+      knees[i].rotation.x = -tuck * 1.92 - brace * (i ? 1.83 : 1.0);
+      boots[i].rotation.x = incline * (1 - tuck) - legs[i].rotation.x - knees[i].rotation.x;
+      ears[i].rotation.x = -0.51 * tuck + recoil * 0.38;
+    }
+    tail.rotation.x = tuck * 0.68 + brace * 0.36 - recoil * 0.4;
+    tail.rotation.y = runner.side * 0.14;
   }
 }

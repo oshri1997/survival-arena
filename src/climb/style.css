@@ -109,9 +109,8 @@ body {
 .stats {
   grid-column: 3;
   justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 9px;
+  display: grid;
+  min-height: 44px;
   text-align: right;
 }
 .stats b {
@@ -120,22 +119,6 @@ body {
   line-height: 0.95;
   letter-spacing: -0.06em;
   font-variant-numeric: tabular-nums;
-}
-#sound-toggle {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid #aab9c64d;
-  border-radius: 50%;
-  background: #182435c7;
-  color: #fff9e9;
-  font: inherit;
-  font-size: 17px;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
 }
 .countdown {
   position: absolute;

@@ -8,7 +8,8 @@ export const summitStage = (hold: number) => (hold < 3 ? 3 : hold < 6 ? 2 : 1);
 export const STEP = 1 / 60;
 export const JUMP_WINDUP = 0.12;
 export const LAND_RECOVERY = 0.19;
-const AVOIDANCE_LANES = [-3.5, -1.7, 0, 1.7, 3.5];
+const AVOIDANCE_LANES = [-3.4, -1.7, 0, 1.7, 3.4];
+const TUMBLE_TIME = 1.6;
 export const DROP_SPECS = {
   speeder: { radius: 1.05, width: 0.76, impulse: 9, height: 0.85 },
   bruiser: { radius: 1.35, width: 1.0, impulse: 13, height: 1.45 },
@@ -39,6 +40,7 @@ export interface FallingProp {
   trackShift: number;
   touched: boolean;
   cleared?: boolean;
+  reactsAt?: number;
   source?: AudienceAction;
 }
 export interface Impact {
@@ -80,6 +82,7 @@ export class Run {
     jumpSpeed: 0,
     windup: 0,
     landing: 0,
+    tumble: 0,
   };
   hold = 0;
   wins = 0;
@@ -96,6 +99,7 @@ export class Run {
   private nextProp = 0;
   private audienceDelay = 0;
   private activity = false;
+  private sidestep?: { lane: number; until: number };
   private readonly queue: AudienceAction[] = [];
 
   constructor(private readonly random: () => number = Math.random) {}
@@ -105,6 +109,7 @@ export class Run {
     this.hold = this.elapsed = this.goalDelay = this.boost = this.stun = this.falling = 0;
     this.audienceDelay = 0;
     this.activity = false;
+    this.sidestep = undefined;
     this.result = undefined;
     this.props.length = this.impacts.length = 0;
     this.resetRunner();
@@ -120,6 +125,7 @@ export class Run {
       jumpSpeed: 0,
       windup: 0,
       landing: 0,
+      tumble: 0,
     });
   }
 
@@ -173,9 +179,18 @@ export class Run {
     if (this.falling || this.stun) return { drive: 0, lateral: 0, jump: false };
     const { x, distance, speed, side } = this.runner;
     const path = Math.sin(distance * 0.064) * 0.55 + Math.sin(distance * 0.21) * 0.17;
-    const threats = this.props.filter(
-      (prop) => !prop.touched && prop.distance >= distance - 1 && prop.distance <= distance + 12,
-    );
+    const threats = this.props.filter((prop) => {
+      if (
+        prop.touched ||
+        prop.distance < distance ||
+        prop.distance > distance + 8 ||
+        prop.height > 2.8
+      )
+        return false;
+      // Each obstacle has its own reaction delay. Late drops can beat the first step.
+      prop.reactsAt ??= this.elapsed + 0.14 + ((prop.id * 7) % 11) * 0.025;
+      return this.elapsed >= prop.reactsAt;
+    });
     const cost = (lane: number) =>
       Math.abs(lane - x) * 0.38 +
       Math.abs(lane) * 0.21 +
@@ -186,9 +201,14 @@ export class Run {
           sum + (Math.max(0, DROP_SPECS[prop.kind].width + 1.1 - separation) * 5) / (dt + 0.65)
         );
       }, 0);
-    const target = threats.length
-      ? AVOIDANCE_LANES.reduce((best, lane) => (cost(lane) < cost(best) ? lane : best))
-      : path;
+    if (!threats.length) this.sidestep = undefined;
+    else if (!this.sidestep || this.sidestep.until <= this.elapsed) {
+      this.sidestep = {
+        lane: AVOIDANCE_LANES.reduce((best, lane) => (cost(lane) < cost(best) ? lane : best)),
+        until: this.elapsed + 0.42,
+      };
+    }
+    const target = this.sidestep?.lane ?? path;
     const jump = threats.some((prop) => {
       const spec = DROP_SPECS[prop.kind];
       const closingSpeed = Math.max(4, speed + prop.rollingSpeed);
@@ -196,14 +216,15 @@ export class Run {
       const timeToContact = metersToContact / closingSpeed;
       return (
         prop.height < 0.1 &&
-        timeToContact > 0.25 &&
-        timeToContact < 0.53 &&
+        spec.height < 1.75 &&
+        timeToContact > JUMP_WINDUP + spec.height * 0.16 &&
+        timeToContact < 0.56 &&
         Math.abs(prop.x + prop.trackShift * timeToContact - x - side * timeToContact) <
           spec.width + 0.5
       );
     });
     return {
-      drive: distance < SUMMIT ? 1 : 0,
+      drive: distance < SUMMIT ? (this.sidestep ? 0.88 : 1) : 0,
       lateral: clamp((target - x) * 1.04 - side * 0.12, -1, 1),
       jump,
     };
@@ -223,7 +244,6 @@ export class Run {
     }
     this.elapsed += dt;
     this.boost = Math.max(0, this.boost - dt);
-    this.stun = Math.max(0, this.stun - dt);
     const previousDistance = this.runner.distance;
     this.updateRunner(input, dt);
     this.audienceDelay -= dt;
@@ -240,7 +260,7 @@ export class Run {
         this.drop(
           action.effect,
           this.runner.x + offset,
-          this.runner.distance + 8 + this.random() * 4,
+          this.runner.distance + 6.1 + this.random() * 5.9,
           action,
         );
       }
@@ -262,18 +282,19 @@ export class Run {
 
   private updateRunner(input: Input, dt: number) {
     const runner = this.runner;
-    if (this.falling > 0) {
-      this.falling = Math.max(0, this.falling - dt);
-      runner.height -= (7 + (1 - this.falling) * 12) * dt;
-      runner.x += runner.side * dt;
-      if (this.falling === 0) this.resetRunner();
+    if (this.stun > 0) {
+      this.stun = Math.max(0, this.stun - dt);
+      if (!this.stun) this.falling = 0;
+      runner.tumble = this.stun ? 1 - this.stun / TUMBLE_TIME : 0;
+      runner.speed = approach(runner.speed, 0, 13 * dt);
+      runner.side = approach(runner.side, 0, 7.5 * dt);
+      runner.distance = clamp(runner.distance + runner.speed * dt, 0, SUMMIT);
+      runner.x = clamp(runner.x + runner.side * dt, -HALF_TRACK + 0.6, HALF_TRACK - 0.6);
       return;
     }
     runner.landing = Math.max(0, runner.landing - dt);
-    if (this.stun === 0) {
-      runner.speed = approach(runner.speed, input.drive * (this.boost > 0 ? 6 : 4), 22 * dt);
-      runner.side = approach(runner.side, input.lateral * 4.8, (runner.height > 0 ? 9 : 20) * dt);
-    } else runner.speed = approach(runner.speed, 0, 9 * dt);
+    runner.speed = approach(runner.speed, input.drive * (this.boost > 0 ? 6 : 4), 15 * dt);
+    runner.side = approach(runner.side, input.lateral * 4.8, (runner.height > 0 ? 7.5 : 12) * dt);
     if (input.jump) this.requestJump();
     if (runner.windup > 0) {
       runner.windup = Math.max(0, runner.windup - dt);
@@ -290,12 +311,26 @@ export class Run {
     runner.x += runner.side * dt;
     if (Math.abs(runner.x) >= HALF_TRACK + 0.1) {
       this.falls++;
-      this.falling = 0.92;
-      this.stun = 0;
-      this.hold = 0;
-      runner.windup = 0;
+      this.falling = 1;
+      runner.x = Math.sign(runner.x) * (HALF_TRACK - 0.6);
+      this.knockDown(-7, -Math.sign(runner.x) * 2.8);
       this.impacts.push({ x: runner.x, distance: runner.distance, strength: 0.85, kind: 'fall' });
     }
+  }
+
+  private knockDown(speed: number, side: number) {
+    Object.assign(this.runner, {
+      speed,
+      side,
+      height: 0,
+      jumpSpeed: 0,
+      windup: 0,
+      landing: 0,
+      tumble: 0.001,
+    });
+    this.stun = TUMBLE_TIME;
+    this.hold = 0;
+    this.sidestep = undefined;
   }
 
   private updateProps(dt: number, previousDistance: number) {
@@ -329,19 +364,17 @@ export class Run {
       }
       if (
         !prop.touched &&
-        !this.falling &&
+        !this.stun &&
         prop.height < runner.height + 1.1 &&
         runner.height < prop.height + spec.height &&
         Math.abs(prop.distance - runner.distance) < spec.radius + 0.55 &&
         Math.abs(prop.x - runner.x) < spec.width + 0.45
       ) {
         prop.touched = true;
-        runner.speed = -spec.impulse * (this.boost > 0 ? 0.63 : 1);
-        runner.side = (runner.x >= prop.x ? 1 : -1) * spec.impulse * 0.2;
-        runner.jumpSpeed = 2.3 + spec.impulse * 0.08;
-        runner.windup = 0;
-        this.stun = 0.48 + spec.impulse * 0.013;
-        this.hold = 0;
+        this.knockDown(
+          -spec.impulse * (this.boost > 0 ? 0.52 : 0.78),
+          (runner.x >= prop.x ? 1 : -1) * spec.impulse * 0.16,
+        );
         this.impacts.push({
           x: runner.x,
           distance: runner.distance,

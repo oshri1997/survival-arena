@@ -14,17 +14,7 @@ export class ClimbAudio {
   private beatAt = 0;
   private heartbeatAt = 0;
   private duckUntil = 0;
-  enabled = false;
-
-  toggle() {
-    this.enabled = !this.enabled;
-    if (this.enabled) this.resume();
-    else this.pause();
-    return this.enabled;
-  }
-
   resume() {
-    if (!this.enabled) return;
     try {
       if (!this.context) {
         const context = new AudioContext();
@@ -70,7 +60,7 @@ export class ClimbAudio {
     const context = this.context;
     const voice = this.voice;
     const clip = this.clips.get(junoClip(cue, take));
-    if (!this.enabled || context?.state !== 'running' || !voice || !clip) return;
+    if (context?.state !== 'running' || !voice || !clip) return;
     this.talking?.stop();
     const source = context.createBufferSource();
     source.buffer = clip;
@@ -87,7 +77,7 @@ export class ClimbAudio {
   tick(active: boolean, nearTop: boolean, hold: number) {
     const context = this.context;
     const music = this.music;
-    if (!this.enabled || context?.state !== 'running' || !music) return;
+    if (context?.state !== 'running' || !music) return;
     const now = context.currentTime;
     const target = now < this.duckUntil ? 0.095 : hold > 0 ? 0.32 : nearTop ? 0.29 : 0.22;
     if (Math.abs(music.gain.value - target) > 0.005) music.gain.setTargetAtTime(target, now, 0.06);
@@ -128,7 +118,7 @@ export class ClimbAudio {
     destination = this.music,
   ) {
     const context = this.context;
-    if (!this.enabled || context?.state !== 'running' || !destination) return;
+    if (context?.state !== 'running' || !destination) return;
     const oscillator = context.createOscillator();
     const envelope = context.createGain();
     oscillator.type = type;

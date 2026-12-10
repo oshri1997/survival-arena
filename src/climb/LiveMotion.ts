@@ -11,11 +11,17 @@ const axes = [
   'jumpSpeed',
   'windup',
   'landing',
+  'tumble',
 ] as const;
 const mix = (a: number, b: number, alpha: number) => a + (b - a) * alpha;
 
 export function mixPose(from: Pose, to: Pose, alpha: number, out: Pose) {
-  for (const axis of axes) out[axis] = mix(from[axis] ?? 0, to[axis] ?? 0, alpha);
+  for (const axis of axes) {
+    const previous = from[axis] ?? 0;
+    const next = to[axis] ?? 0;
+    // The last frames of standing up already match the running pose.
+    out[axis] = axis === 'tumble' && previous > 0.8 && next === 0 ? 0 : mix(previous, next, alpha);
+  }
 }
 
 /** Keeps the on-screen trajectory continuous when several LIVE packets arrive together. */

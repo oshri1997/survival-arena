@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { DropKind } from './contracts';
 
 const sphere = new T.SphereGeometry(1, 22, 14);
@@ -323,7 +324,7 @@ export function makeProps(): Record<DropKind, T.Group> {
     const frame = new T.Group();
     const enamel = paint(color, 0.38, 0.31);
     const coach = kind === 'tourbus' || kind === 'bus';
-    block(frame, enamel, 0, -0.06, 0, width, coach ? 1.0 : 0.4, length);
+    if (kind !== 'tank') block(frame, enamel, 0, -0.06, 0, width, coach ? 1.0 : 0.4, length);
     if (coach) {
       block(frame, glass, 0, 0.52, 0, width * 0.97, 0.53, length * 0.95);
       block(frame, white, 0, 0.83, 0, width, 0.12, length);
@@ -332,10 +333,54 @@ export function makeProps(): Record<DropKind, T.Group> {
       for (const side of [-1, 1])
         block(frame, white, (side * width) / 2, 0.04, 0, 0.03, 0.09, length * 0.91);
     } else if (kind === 'tank') {
-      block(frame, enamel, 0, 0.33, 0, width * 0.64, 0.43, length * 0.58);
-      block(frame, iron, 0, 0.36, -length * 0.38, 0.14, 0.14, length * 0.54);
-      for (const side of [-1, 1])
-        block(frame, rubber, side * width * 0.43, -0.24, 0, width * 0.25, 0.51, length);
+      const armor = paint(0x91a476, 0.61, 0.14);
+      attach(frame, new RoundedBoxGeometry(width, 0.52, length, 1, 0.15), enamel, 0, -0.02, 0);
+      attach(
+        frame,
+        new RoundedBoxGeometry(width * 0.66, 0.45, length * 0.58, 1, 0.15),
+        armor,
+        0,
+        0.39,
+        0.04,
+      );
+      const barrel = new T.CylinderGeometry(0.095, 0.125, length * 0.49, 14);
+      attach(frame, barrel, iron, 0, 0.42, -length * 0.4).rotation.x = Math.PI / 2;
+      const collar = new T.CylinderGeometry(0.155, 0.155, 0.25, 14);
+      attach(frame, collar, enamel, 0, 0.42, -length * 0.615).rotation.x = Math.PI / 2;
+      attach(
+        frame,
+        new T.CylinderGeometry(0.095, 0.095, 0.01, 14),
+        rubber,
+        0,
+        0.42,
+        -length * 0.615 - 0.126,
+      ).rotation.x = Math.PI / 2;
+      for (const side of [-1, 1]) {
+        const x = side * width * 0.45;
+        attach(
+          frame,
+          new RoundedBoxGeometry(width * 0.23, 0.55, length * 0.97, 1, 0.18),
+          rubber,
+          x,
+          -0.25,
+          0,
+        );
+        block(frame, armor, x, 0.06, 0, width * 0.196, 0.075, length * 0.88);
+        for (const z of [-0.75, -0.25, 0.25, 0.75]) {
+          attach(
+            frame,
+            new T.CylinderGeometry(0.177, 0.177, 0.07, 12),
+            iron,
+            side * width * 0.557,
+            -0.26,
+            z,
+          ).rotation.z = Math.PI / 2;
+        }
+        for (const z of [-0.76, -0.51, -0.26]) {
+          block(frame, iron, side * 0.44, 0.62, z, 0.22, 0.018, 0.045);
+        }
+      }
+      block(frame, led, 0, 0.635, 0.45, 0.13, 0.04, 0.12);
     } else {
       block(
         frame,
@@ -360,6 +405,7 @@ export function makeProps(): Record<DropKind, T.Group> {
     }
     for (const side of [-1, 1]) {
       block(frame, blue, side * width * 0.34, 0.02, -length / 2, 0.25, 0.1, 0.05);
+      if (kind === 'tank') continue;
       for (const z of [-length * 0.31, length * 0.31]) {
         const wheel = new T.Group();
         wheel.name = 'wheel';

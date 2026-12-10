@@ -12,6 +12,7 @@ const particleCount = 112;
 const look = new T.Vector3();
 const projection = new T.Vector3();
 const desired = new T.Vector3();
+const aim = new T.Vector3();
 interface PropView {
   mesh: T.Group;
   marker: T.Group;
@@ -42,7 +43,7 @@ export class ClimbView {
   private readonly propViews = new Map<number, PropView>();
   private readonly lights: T.DirectionalLight;
   private readonly sparks: T.InstancedMesh;
-  private readonly shadow: T.Mesh;
+  private readonly shadow: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>;
   private readonly glowTexture: T.CanvasTexture;
   private readonly flameLight = new T.PointLight(0xff6327, 0, 14, 1.8);
   private readonly pose: RunFrame['runner'] = {
@@ -54,6 +55,7 @@ export class ClimbView {
     jumpSpeed: 0,
     windup: 0,
     landing: 0,
+    tumble: 0,
   };
   private readonly particles: Spark[] = [];
   private readonly particleTransform = new T.Object3D();
@@ -65,7 +67,7 @@ export class ClimbView {
   private height = 0;
   private shake = 0;
   private time = 0;
-  private lastDistance = 0;
+  private lastDistance = -Infinity;
   private slowFrames = 0;
   private lowQuality = false;
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -77,7 +79,7 @@ export class ClimbView {
     this.renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMappingExposure = 1.18;
     const compact = matchMedia('(pointer: coarse)').matches;
     this.renderer.shadowMap.enabled = !compact;
     this.renderer.shadowMap.type = T.PCFShadowMap;
@@ -90,8 +92,8 @@ export class ClimbView {
     this.motion = new CourierMotion(courier);
     this.scene.add(courier.root);
     this.propModels = makeProps();
-    this.scene.add(new T.HemisphereLight(0xffede6, 0x769ac4, 2.0));
-    this.lights = new T.DirectionalLight(0xffdd9e, 3.1);
+    this.scene.add(new T.HemisphereLight(0xffe7cf, 0x7695b3, 1.7));
+    this.lights = new T.DirectionalLight(0xffcf92, 3.35);
     this.lights.castShadow = !compact;
     this.lights.shadow.mapSize.set(1536, 1536);
     this.lights.shadow.bias = -0.00036;
@@ -106,7 +108,7 @@ export class ClimbView {
     });
     this.lights.shadow.camera.updateProjectionMatrix();
     this.scene.add(this.lights, this.lights.target);
-    const fill = new T.DirectionalLight(0x63bfff, 0.85);
+    const fill = new T.DirectionalLight(0x88cdff, 1.05);
     fill.position.set(12, 15, 9);
     this.scene.add(fill);
 
@@ -401,8 +403,9 @@ export class ClimbView {
     const y = ground(distance);
     const shoeContact = this.motion.draw(runner, run, this.time, dt);
     this.shadow.position.set(runner.x, y + 0.025, -distance + 0.03);
-    this.shadow.visible = !run.falling;
-    this.shadow.scale.setScalar(Math.max(0.51, 1 - runner.height * 0.22));
+    const curled = Math.sin(Math.PI * runner.tumble);
+    this.shadow.scale.set(1 + curled * 0.18, 1 - curled * 0.32, 1);
+    this.shadow.material.opacity = T.MathUtils.clamp(1 - runner.height * 0.35, 0.28, 1);
     for (const impact of run.impacts) {
       const close = Math.abs(impact.distance - distance) < 14;
       this.addSparks(impact, close ? 14 : 6);
@@ -417,28 +420,32 @@ export class ClimbView {
           strength: 0.23,
           kind: 'barrel',
         },
-        shoeContact.landing ? 9 : 3,
+        runner.tumble ? 16 : shoeContact.landing ? 9 : 3,
         true,
       );
     }
     this.shake = Math.max(0, this.shake - dt * 0.88);
     desired.set(
       runner.x * (narrow ? 0.92 : 0.62),
-      y + (narrow ? 3.7 : 4.22) + Math.max(0, runner.height) * 0.3,
+      y + (narrow ? 3.7 : 4.22) + Math.max(0, runner.height) * 0.3 - curled * 0.34,
       -distance + (narrow ? 8.25 : 8.95),
     );
-    if (Math.abs(this.lastDistance - distance) > 12) this.camera.position.copy(desired);
-    else this.camera.position.lerp(desired, 1 - Math.exp(-dt * 7.8));
+    const warp = Math.abs(this.lastDistance - distance) > 12;
+    if (warp) this.camera.position.copy(desired);
+    else this.camera.position.lerp(desired, 1 - Math.exp(-dt * (runner.tumble ? 4.3 : 7.8)));
     this.lastDistance = distance;
-    look.set(
-      runner.x * (narrow ? 0.85 : 0.5) + runner.side * 0.12 + Math.sin(this.time * 57) * this.shake,
-      y +
-        (narrow ? 2.81 : 3.02) +
-        Math.max(0, runner.height) * 0.35 +
-        this.shake * Math.sin(this.time * 65),
+    aim.set(
+      runner.x * (narrow ? 0.85 : 0.5) + runner.side * 0.12,
+      y + (narrow ? 2.81 : 3.02) + Math.max(0, runner.height) * 0.35 - curled * 0.25,
       -distance - 5.8,
     );
-    this.camera.lookAt(look);
+    if (warp) look.copy(aim);
+    else look.lerp(aim, 1 - Math.exp(-dt * 9));
+    this.camera.lookAt(
+      look.x + Math.sin(this.time * 57) * this.shake,
+      look.y + Math.sin(this.time * 65) * this.shake,
+      look.z,
+    );
     this.camera.updateMatrixWorld();
     this.course.positionRoad(distance);
     this.course.sky.position.copy(this.camera.position);

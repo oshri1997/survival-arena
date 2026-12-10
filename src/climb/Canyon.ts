@@ -26,12 +26,26 @@ function makeSky(scene: T.Scene) {
       fragmentShader: `
         uniform vec3 sunDirection;
         varying vec3 vDirection;
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1,0)), u.x),
+                     mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x), u.y);
+        }
         void main() {
           vec3 direction = normalize(vDirection);
           float height = direction.y;
           vec3 color = mix(vec3(0.96, 0.56, 0.37), vec3(0.17, 0.35, 0.61), smoothstep(-0.24, 0.17, height));
           color = mix(color, vec3(0.058, 0.125, 0.29), smoothstep(0.10, 0.79, height));
           float sun = max(0.0, dot(direction, sunDirection));
+          vec2 clouds = vec2(direction.x * 14.0 + direction.z * 5.0, height * 34.0);
+          float vapour = noise(clouds) * 0.64 + noise(clouds * 2.2 + 6.0) * 0.36;
+          float cloudLayer = smoothstep(0.48, 0.78, vapour)
+            * smoothstep(-0.05, 0.09, height) * (1.0 - smoothstep(0.36, 0.67, height));
+          color = mix(color, vec3(0.59, 0.48, 0.46) + pow(sun, 4.0) * vec3(0.56, 0.29, 0.12), cloudLayer * 0.58);
           color += vec3(1.0, 0.50, 0.2) * (0.28 * pow(sun, 12.0) + 2.0 * smoothstep(0.997, 0.9994, sun));
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
@@ -55,7 +69,19 @@ function panelTexture() {
     g.fillStyle = y % 12 === 0 ? '#959ca9' : '#b1b6c1';
     g.fillRect(8, y, 240, 1);
   }
-  g.strokeStyle = '#707788';
+  const sheen = g.createLinearGradient(0, 0, 256, 256);
+  sheen.addColorStop(0, '#f5e9ce35');
+  sheen.addColorStop(0.47, '#ffffff00');
+  sheen.addColorStop(1, '#252c4055');
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 210; i++) {
+    const x = 10 + ((i * 103) % 236);
+    const y = 10 + ((i * i * 17 + i * 37) % 236);
+    g.fillStyle = i % 3 ? '#242d3741' : '#fff4da45';
+    g.fillRect(x, y, 1 + (i % 6), i % 4 ? 1 : 2);
+  }
+  g.strokeStyle = '#505968';
   g.lineWidth = 2;
   g.strokeRect(3, 3, 250, 250);
   g.strokeStyle = '#c3ced2';
@@ -66,6 +92,9 @@ function panelTexture() {
       g.beginPath();
       g.arc(x, xy, 2.4, 0, Math.PI * 2);
       g.fill();
+      g.fillStyle = '#c3cbd7';
+      g.fillRect(x - 1.2, xy - 1.75, 2.5, 0.8);
+      g.fillStyle = '#576274';
     }
   }
   const tex = new T.CanvasTexture(canvas);
@@ -93,14 +122,16 @@ function warmMesh(mesh: T.Mesh) {
 
 export function makeCanyon(scene: T.Scene) {
   const sky = makeSky(scene);
-  scene.fog = new T.FogExp2(0xa38fa6, 0.0076);
+  scene.fog = new T.FogExp2(0xb29bac, 0.0082);
   const tint = [0x657a91, 0x667894, 0x536984, 0x6b8097, 0x5e708c].map(
     (color) =>
       new T.MeshStandardMaterial({
         color,
         map: panelTextureShared(),
-        roughness: 0.64,
-        metalness: 0.24,
+        roughness: 0.58,
+        metalness: 0.3,
+        bumpMap: panelTextureShared(),
+        bumpScale: 0.023,
       }),
   );
   const dark = surface(0x39415b);
