@@ -15,6 +15,7 @@ export class CourierMotion {
   private previousDistance = 0;
   private airborne = false;
   private tumblePhase = 0;
+  private initialized = false;
 
   constructor(private readonly rig: ReturnType<typeof makeCourier>) {}
 
@@ -53,9 +54,20 @@ export class CourierMotion {
     const bank = MathUtils.clamp(side * 0.065, -0.33, 0.33);
     const turn = Math.atan2(side * 0.78, Math.max(3.9, speed));
     const facingCrowd = run.elapsed === 0 || run.result === 'win';
+    const heading = facingCrowd ? Math.PI : -turn;
+
+    // Turn the entire rig so the head, hips and feet share the same heading.
+    root.rotation.y =
+      !this.initialized || travel > 12
+        ? heading
+        : MathUtils.damp(root.rotation.y, heading, facingCrowd ? 8 : 15, dt);
+    this.initialized = true;
+    const uphill = SLOPE * Math.cos(root.rotation.y);
+    const crossSlope = SLOPE * Math.sin(root.rotation.y);
+    const deckPitch = Math.atan(uphill);
+    const deckRoll = Math.atan(crossSlope);
 
     root.position.set(x, ground(distance) + height, -distance);
-    root.rotation.y = MathUtils.damp(root.rotation.y, facingCrowd ? Math.PI * 0.83 : -turn, 8, dt);
     root.rotation.z = MathUtils.damp(root.rotation.z, -bank * 0.4, 12, dt);
     const bounce = (1 - Math.cos(this.stride * 2)) * 0.031 * pace;
     body.position.y = MathUtils.damp(
@@ -67,13 +79,15 @@ export class CourierMotion {
     body.position.x = MathUtils.damp(body.position.x, rhythm * 0.035 * pace + bank * 0.08, 13, dt);
     body.rotation.x = MathUtils.damp(
       body.rotation.x,
-      -0.1 - pace * 0.13 - prep * 0.28 - compress * 0.28 + airborneTuck * 0.17,
+      facingCrowd
+        ? 0.025
+        : -0.1 - pace * 0.13 - prep * 0.28 - compress * 0.28 + airborneTuck * 0.17,
       13,
       dt,
     );
     body.rotation.y = MathUtils.damp(
       body.rotation.y,
-      rhythm * 0.15 * pace * (1 - airborneTuck),
+      facingCrowd ? 0 : rhythm * 0.15 * pace * (1 - airborneTuck),
       18,
       dt,
     );
@@ -82,7 +96,7 @@ export class CourierMotion {
     head.rotation.x = -body.rotation.x * 0.56 + Math.sin(this.stride * 2) * 0.024 * pace;
     head.rotation.y = MathUtils.damp(
       head.rotation.y,
-      -turn * 0.28 - body.rotation.y * 0.5 + Math.sin(time * 1.5) * (1 - pace) * 0.12,
+      facingCrowd ? Math.sin(time * 1.5) * 0.04 : -turn * 0.28 - body.rotation.y * 0.5,
       10,
       dt,
     );
@@ -105,7 +119,8 @@ export class CourierMotion {
 
       // The stance foot follows the deck pitch. The other foot clears the deck before contact.
       limb.position.y = 0.65 + body.position.y;
-      const ankleDrop = LOWEST_ANKLE + body.position.y - forward * SLOPE - footLift;
+      const deckHeight = forward * uphill + limb.position.x * crossSlope;
+      const ankleDrop = LOWEST_ANKLE + body.position.y - deckHeight - footLift;
       const bend = Math.acos(Math.min(1, Math.hypot(ankleDrop, forward) / (2 * THIGH)));
       limb.rotation.x = MathUtils.damp(
         limb.rotation.x,
@@ -115,7 +130,8 @@ export class CourierMotion {
       );
       knees[index].rotation.x = MathUtils.damp(knees[index].rotation.x, -2 * bend, 35, dt);
       boots[index].rotation.x =
-        incline - limb.rotation.x - knees[index].rotation.x + lift * pace * 0.18;
+        deckPitch - limb.rotation.x - knees[index].rotation.x + lift * pace * 0.18;
+      boots[index].rotation.z = flying ? 0 : deckRoll * (1 - lift * pace);
 
       const swingArm = Math.cos(phase * CYCLE) * pace;
       arms[index].rotation.x = MathUtils.damp(
@@ -199,6 +215,7 @@ export class CourierMotion {
       legs[i].rotation.x = recoil * (i ? 0.25 : 0.57) + tuck * 1.45 + brace * (i ? 1.35 : 0.45);
       knees[i].rotation.x = -tuck * 1.92 - brace * (i ? 1.83 : 1.0);
       boots[i].rotation.x = incline * (1 - tuck) - legs[i].rotation.x - knees[i].rotation.x;
+      boots[i].rotation.z = 0;
       ears[i].rotation.x = -0.51 * tuck + recoil * 0.38;
     }
     tail.rotation.x = tuck * 0.68 + brace * 0.36 - recoil * 0.4;

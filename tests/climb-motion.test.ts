@@ -1,6 +1,9 @@
+import { Vector3 } from 'three';
 import { expect, test } from 'vitest';
 import { LiveMotion, mixPose } from '../src/climb/LiveMotion';
 import { Run } from '../src/climb/Run';
+import { makeCourier } from '../src/climb/Models';
+import { CourierMotion } from '../src/climb/Motion';
 
 function frame(distance: number) {
   const run = new Run();
@@ -42,4 +45,25 @@ test('a respawn or a fresh connection immediately adopts the authoritative posit
   motion.reset();
   motion.receive(frame(0), frame(900), 70);
   expect(motion.previous?.distance).toBe(900);
+});
+
+test('Juno faces the camera with his whole rig and turns uphill when the opening starts', () => {
+  const rig = makeCourier();
+  const motion = new CourierMotion(rig);
+  const waiting = new Run();
+  motion.draw(waiting.runner, waiting, 0, 1 / 60);
+  rig.root.updateMatrixWorld(true);
+
+  const front = (joint: typeof rig.root) =>
+    new Vector3(0, 0, -1).transformDirection(joint.matrixWorld);
+  for (const joint of [rig.body, rig.head, ...rig.boots])
+    expect(front(joint).z).toBeGreaterThan(0.9);
+  for (const boot of rig.boots) expect(front(boot).y).toBeLessThan(-0.25);
+
+  const opening = new Run(undefined, { opening: true });
+  opening.step(opening.autoInput());
+  motion.draw(opening.runner, opening, 1 / 60, 1 / 60);
+  rig.root.updateMatrixWorld(true);
+  for (const joint of [rig.body, rig.head, ...rig.boots]) expect(front(joint).z).toBeLessThan(-0.9);
+  for (const boot of rig.boots) expect(front(boot).y).toBeGreaterThan(0.25);
 });
