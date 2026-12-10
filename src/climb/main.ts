@@ -68,6 +68,7 @@ let lastStage = 0;
 let lastImpactAt = -Infinity;
 let captionUntil = 0;
 let nextSpeechAt = 0;
+const nextTake = new Map<JunoCue, number>();
 const acknowledgedGifts = new Set<string>();
 
 function react(cue: JunoCue, urgent = false) {
@@ -75,11 +76,14 @@ function react(cue: JunoCue, urgent = false) {
   if (now < nextSpeechAt && !urgent) return false;
   nextSpeechAt = now + (cue === 'hit' || cue === 'hardHit' ? 2700 : 13000);
   const caption = el('juno-caption');
-  caption.textContent = JUNO_LINES[cue];
+  const takes = JUNO_LINES[cue];
+  const take = nextTake.get(cue) ?? 0;
+  nextTake.set(cue, (take + 1) % takes.length);
+  caption.textContent = takes[take];
   caption.dataset.cue = cue;
   caption.hidden = false;
   captionUntil = now + (cue === 'hit' ? 1050 : 3100);
-  sound.speak(cue);
+  sound.speak(cue, take);
   return true;
 }
 

@@ -40,4 +40,4 @@ The LIVE redesign brightens the floor, increases character scale, gives enemies 
 
 Summit Rush also includes an original illustrated Heart Me badge (7934) and a mountain Home Screen icon. The six vehicle models and the courier tail are original procedural meshes.
 
-The eight original Juno lines in `public/assets/juno/` are synthetic English performances generated with the [Apache-2.0 Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M) and its `am_puck` voice. The shipped clips are self-contained MP3s. The original melody, heartbeat and other audio effects are synthesized by `src/climb/Audio.ts`.
+The eleven original Juno voice clips in `public/assets/juno/` are synthetic English performances generated with the [Apache-2.0 Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M) with a character blend of `af_bella` (55%), `am_fenrir` (27%) and `af_heart` (18%). Each take uses individually paced phrases and a gentle upward pitch shift. The shipped clips are self-contained MP3s. The original melody, heartbeat and other audio effects are synthesized by `src/climb/Audio.ts`.

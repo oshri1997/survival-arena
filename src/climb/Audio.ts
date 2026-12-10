@@ -1,4 +1,4 @@
-import { JUNO_LINES, type JunoCue } from './contracts';
+import { junoClip, JUNO_LINES, type JunoCue } from './contracts';
 
 const melody = [72, 76, 79, 76, 74, 77, 81, 77, 71, 74, 79, 74, 69, 72, 76, 72];
 const bass = [48, 50, 43, 45];
@@ -9,7 +9,7 @@ export class ClimbAudio {
   private music?: GainNode;
   private voice?: GainNode;
   private talking?: AudioBufferSourceNode;
-  private clips = new Map<JunoCue, AudioBuffer>();
+  private clips = new Map<string, AudioBuffer>();
   private step = 0;
   private beatAt = 0;
   private heartbeatAt = 0;
@@ -36,14 +36,17 @@ export class ClimbAudio {
         this.music.connect(context.destination);
         this.voice.connect(context.destination);
         for (const cue of Object.keys(JUNO_LINES) as JunoCue[]) {
-          void fetch(`/assets/juno/${cue}.mp3`)
-            .then((response) => {
-              if (!response.ok) throw new Error('Voice clip unavailable');
-              return response.arrayBuffer();
-            })
-            .then((data) => context.decodeAudioData(data))
-            .then((clip) => this.clips.set(cue, clip))
-            .catch(() => {});
+          for (const take of JUNO_LINES[cue].keys()) {
+            const clipId = junoClip(cue, take);
+            void fetch(`/assets/juno/${clipId}.mp3`)
+              .then((response) => {
+                if (!response.ok) throw new Error('Voice clip unavailable');
+                return response.arrayBuffer();
+              })
+              .then((data) => context.decodeAudioData(data))
+              .then((clip) => this.clips.set(clipId, clip))
+              .catch(() => {});
+          }
         }
       }
       if (this.context.state !== 'running') void this.context.resume().catch(() => {});
@@ -63,10 +66,10 @@ export class ClimbAudio {
     void this.context?.close().catch(() => {});
   }
 
-  speak(cue: JunoCue) {
+  speak(cue: JunoCue, take: number) {
     const context = this.context;
     const voice = this.voice;
-    const clip = this.clips.get(cue);
+    const clip = this.clips.get(junoClip(cue, take));
     if (!this.enabled || context?.state !== 'running' || !voice || !clip) return;
     this.talking?.stop();
     const source = context.createBufferSource();

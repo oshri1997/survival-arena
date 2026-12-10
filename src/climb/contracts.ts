@@ -56,16 +56,20 @@ export type AudienceAction = {
 };
 
 export const JUNO_LINES = {
-  hit: 'Oof!',
-  hardHit: 'Ouch! That one hurt!',
-  dodge: 'You almost got me!',
-  crowd: 'Whoa! You really want me off this mountain!',
-  giftHit: 'Wait, who dropped THAT on me?',
-  summit: 'Made it! Now I just have to stay up here.',
-  summitLost: 'No! I was right there!',
-  win: 'Yes! We made it!',
+  hit: ['Ow!', 'Hey!'],
+  hardHit: ['Ow! My tail!', 'Dude! Right in the face!'],
+  dodge: ['Missed me!', 'Ha! Nice try!'],
+  crowd: ["Guys! You're all in on this, huh?"],
+  giftHit: ['Yo! Who threw that?'],
+  summit: ["Made it! Okay, don't wobble."],
+  summitLost: ['Aw, man! I was right there!'],
+  win: ['We did it! High five!'],
 } as const;
 export type JunoCue = keyof typeof JUNO_LINES;
+
+export function junoClip(cue: JunoCue, take: number) {
+  return take === 0 ? cue : `${cue}-${take + 1}`;
+}
 
 export type ClimbStateMessage = { type: 'state'; frame: RunFrame; action?: AudienceAction };
 export type ClimbMessage =
