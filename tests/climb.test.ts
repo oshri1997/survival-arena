@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest';
-import { Run, summitStage, HOLD_TIME, STEP, SUMMIT } from '../src/climb/Run';
+import {
+  HOLD_TIME,
+  OPENING_SECONDS,
+  OPENING_START,
+  Run,
+  STEP,
+  SUMMIT,
+  summitStage,
+} from '../src/climb/Run';
 
 const idle = { drive: 0, lateral: 0, jump: false };
 
@@ -173,4 +181,33 @@ test('a close drop can catch the auto-runner and leaves time to roll and stand',
   const stoodAt = run.runner.distance;
   for (let i = 0; i < 60; i++) run.step(run.autoInput());
   expect(run.runner.distance).toBeGreaterThan(stoodAt + 2);
+});
+
+test('the opening puts the first summit within half a minute and starts the 3 km run after winning', () => {
+  const run = new Run(() => 0.5, { opening: true });
+  expect(run.runner.distance).toBe(OPENING_START);
+  for (let step = 0; step < 26 * 60; step++) run.step(run.autoInput());
+  expect(run.hold).toBeGreaterThan(0);
+  expect(run.wins).toBe(0);
+  for (let step = 0; step < 10 * 60; step++) run.step(run.autoInput());
+  expect(run.result).toBe('win');
+  expect(run.wins).toBe(1);
+  for (let step = 0; step < 3 * 60; step++) run.step(run.autoInput());
+  expect(run.round).toBe(2);
+  expect(run.opening).toBe(false);
+  expect(run.runner.distance).toBeLessThan(5);
+});
+
+test('a blocked opening ends after one minute and carries queued viewer actions into the 3 km run', () => {
+  const run = new Run(() => 0.5, { opening: true });
+  for (let step = 0; step < OPENING_SECONDS / STEP; step++) run.step(idle);
+  expect(run.result).toBe('opening-timeout');
+  expect(run.wins).toBe(0);
+
+  run.offer({ name: 'Viewer', effect: 'boulder' });
+  for (let step = 0; step < 3 / STEP + 2; step++) run.step(run.autoInput());
+  expect(run.opening).toBe(false);
+  expect(run.round).toBe(2);
+  expect(run.runner.distance).toBeLessThan(5);
+  expect(run.props[0]?.source?.name).toBe('Viewer');
 });

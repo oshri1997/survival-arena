@@ -546,6 +546,8 @@ test('Summit Rush advances and applies gifts with the broadcaster disconnected',
   await vi.waitFor(() => expect(reconnected.states[1]?.type).toBe('state'));
   const after = reconnected.states[1];
   if (after.type !== 'state') throw new Error('Expected a LIVE snapshot after reconnecting');
+  expect(before.frame.opening).toBe(true);
+  expect(after.frame.opening).toBe(true);
   expect(after.frame.runner.distance).toBeGreaterThan(before.frame.runner.distance + 0.5);
   expect(after.frame.props).toEqual(
     expect.arrayContaining([
@@ -564,11 +566,18 @@ test('Summit Rush advances and applies gifts with the broadcaster disconnected',
   await vi.waitFor(() =>
     expect(next.states[1]).toMatchObject({
       type: 'state',
-      frame: { wins: 0, round: 1, props: [], runner: { distance: expect.any(Number) } },
+      frame: {
+        wins: 0,
+        round: 1,
+        opening: true,
+        props: [],
+        runner: { distance: expect.any(Number) },
+      },
     }),
   );
   const fresh = next.states[1];
   if (fresh.type !== 'state') throw new Error('Expected a new LIVE snapshot');
+  expect(fresh.frame.runner.distance).toBeGreaterThanOrEqual(2900);
   expect(fresh.frame.runner.distance).toBeLessThan(after.frame.runner.distance);
 });
 

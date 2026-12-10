@@ -100,13 +100,15 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
     await page.goto(url);
     await expect(page.locator('#ramp canvas')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('#live-state')).toHaveText('WAITING FOR LIVE');
+    await expect(page.locator('#opening-clock')).toBeHidden();
     app.live.bind({ roomId: 'browser-live', creatorId: 'host' });
     await expect(page.locator('#live-state')).toHaveText('LIVE');
     await expect(page.locator('.desk-controls')).toBeHidden();
     await expect(page.locator('.audience li')).toHaveCount(6);
-    const distance = async () => Number.parseInt(await page.locator('#distance').innerText(), 10);
-    await expect.poll(distance).toBeGreaterThanOrEqual(5);
-    const before = await distance();
+    await expect(page.locator('#progress-label')).toHaveText('OPENING');
+    const remaining = async () => Number.parseInt(await page.locator('#distance').innerText(), 10);
+    await expect.poll(remaining).toBeLessThanOrEqual(95);
+    const before = await remaining();
 
     await page.exposeFunction('followWhileAway', () => {
       app.live.accept({
@@ -131,11 +133,11 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
       'data-seen-prop-avatar',
       'https://avatar.example/test.png',
     );
-    await expect.poll(distance).toBeGreaterThan(before);
+    await expect.poll(remaining).toBeLessThan(before);
 
     await page.reload();
     await expect(page.locator('#live-state')).toHaveText('LIVE');
-    await expect.poll(distance).toBeGreaterThan(before);
+    await expect.poll(remaining).toBeLessThan(before);
   } finally {
     await app.close();
   }
@@ -173,5 +175,24 @@ test('summit rehearsal shows the center countdown and plays Juno after a tap', a
   await page.clock.setFixedTime(new Date(+start + 17800));
   await expect(page.locator('#clock')).toHaveText('1');
   await page.clock.setFixedTime(new Date(+start + 21000));
+  await expect(page.locator('#wins')).toHaveText('1');
+});
+
+test('the opening rehearsal shows distance to the top and then starts the full climb', async ({
+  page,
+}) => {
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  await page.goto('/climb.html?demo=1&opening=1');
+  await expect(page.locator('#opening-clock')).toHaveText('1:00');
+  await expect(page.locator('#distance')).toHaveText('100 m to top');
+  await page.clock.setFixedTime(start + 26000);
+  await expect(page.locator('#hold')).toBeVisible();
+  await expect(page.locator('#opening-clock')).toHaveText('0:34');
+  await page.clock.setFixedTime(start + 36000);
+  await expect(page.locator('#race-result')).toContainText('3 km climb up next');
+  await page.clock.setFixedTime(start + 39000);
+  await expect(page.locator('#opening-clock')).toBeHidden();
+  await expect(page.locator('#distance')).toHaveText(/^[0-5] \/ 3000 m$/);
   await expect(page.locator('#wins')).toHaveText('1');
 });

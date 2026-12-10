@@ -14,21 +14,18 @@ function demoStartTime() {
 }
 
 export class DemoClimb {
-  readonly run = new Run();
-  readonly previous = { ...this.run.runner };
+  readonly run: Run;
+  readonly previous: Run['runner'];
   private readonly startedAt: number;
   private steps = 0;
   private roundSteps = 0;
 
-  constructor(
-    private readonly rehearsal = false,
-    private readonly impactPreview = false,
-  ) {
-    this.startedAt = rehearsal || impactPreview ? Date.now() : demoStartTime();
-    if (rehearsal || impactPreview) {
-      this.run.runner.distance = impactPreview ? 110 : SUMMIT - 42;
-      Object.assign(this.previous, this.run.runner);
-    }
+  constructor(private readonly mode: 'full' | 'rehearsal' | 'impact' | 'opening' = 'full') {
+    this.run = new Run(undefined, { opening: mode === 'opening' });
+    this.startedAt = mode === 'full' ? demoStartTime() : Date.now();
+    if (mode === 'impact') this.run.runner.distance = 110;
+    if (mode === 'rehearsal') this.run.runner.distance = SUMMIT - 42;
+    this.previous = { ...this.run.runner };
   }
 
   jump(now: number) {
@@ -48,13 +45,13 @@ export class DemoClimb {
         this.run.wins += skipped;
       } else {
         Object.assign(this.previous, this.run.runner);
-        if (this.impactPreview && this.steps === 95) {
+        if (this.mode === 'impact' && this.steps === 95) {
           const { x, distance } = this.run.runner;
           this.run.drop('tank', x, distance + 3.8);
         }
         this.run.step(this.run.autoInput());
         this.steps++;
-        if (!this.rehearsal && !this.impactPreview && !this.roundSteps && this.run.round === 2)
+        if (this.mode === 'full' && !this.roundSteps && this.run.round === 2)
           this.roundSteps = this.steps;
         if (this.run.runner.distance + 2 < this.previous.distance)
           Object.assign(this.previous, this.run.runner);

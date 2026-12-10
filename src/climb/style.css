@@ -106,6 +106,20 @@ body {
 .identity > .live {
   color: var(--teal);
 }
+#opening-clock {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  padding: 4px 10px;
+  border: 1px solid #ffcf8270;
+  border-radius: 99px;
+  background: #172235dd;
+  color: var(--gold);
+  font-size: clamp(13px, 2.2vw, 21px);
+  font-weight: 800;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
 .stats {
   grid-column: 3;
   justify-self: end;

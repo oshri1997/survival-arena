@@ -11,7 +11,15 @@ import {
 } from './contracts';
 import { DemoClimb } from './Demo';
 import { LiveMotion } from './LiveMotion';
-import { summitStage, Run, HOLD_TIME, SUMMIT, type RunFrame } from './Run';
+import {
+  HOLD_TIME,
+  OPENING_SECONDS,
+  OPENING_START,
+  Run,
+  SUMMIT,
+  summitStage,
+  type RunFrame,
+} from './Run';
 import { ClimbView } from './View';
 import './style.css';
 
@@ -23,9 +31,10 @@ document.getElementById('app')!.innerHTML = `
   <div class="vignette"></div>
   <header class="race-hud">
     <div class="identity"><i aria-hidden="true"></i><h1>SUMMIT <em>RUSH</em></h1><span id="live-state">WAITING FOR LIVE</span></div>
+    <span id="opening-clock" aria-label="Opening challenge time left" hidden></span>
     <div class="stats"><b id="wins">0</b><small>WINS</small></div>
     <div class="progress">
-      <span>SUMMIT</span><div class="meter"><i id="progress"></i></div><b id="distance">0 / ${SUMMIT} m</b>
+      <span id="progress-label">SUMMIT</span><div class="meter"><i id="progress"></i></div><b id="distance">0 / ${SUMMIT} m</b>
     </div>
     <section class="audience" aria-label="TikTok viewer controls">
       <p><b>10 likes</b> drop a boulder <span>·</span> <b>Follow</b> drops a hauler</p>
@@ -47,9 +56,11 @@ document.getElementById('app')!.innerHTML = `
 `;
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const rehearsal = flags.get('rehearsal') === '1';
-const impactPreview = flags.get('impact') === '1';
-const demo = flags.get('demo') === '1' ? new DemoClimb(rehearsal, impactPreview) : undefined;
+const demoMode = ['opening', 'impact', 'rehearsal'] as const;
+const demo =
+  flags.get('demo') === '1'
+    ? new DemoClimb(demoMode.find((mode) => flags.get(mode) === '1'))
+    : undefined;
 let run: RunFrame = demo?.run ?? new Run();
 const motion = new LiveMotion();
 if (demo) el('live-state').textContent = 'DEMO';
@@ -187,15 +198,33 @@ function renderHud(now: number) {
   if (lastHold >= 6 && run.hold === 0 && !run.result && live) react('summitLost', true);
   lastHold = showHold ? run.hold : 0;
   el('wins').textContent = String(run.wins);
-  el('distance').textContent = `${Math.floor(run.runner.distance)} / ${SUMMIT} m`;
-  el('progress').style.width = `${(run.runner.distance / SUMMIT) * 100}%`;
+  const openingClock = el('opening-clock');
+  openingClock.hidden = !run.opening || Boolean(run.result);
+  if (!openingClock.hidden) {
+    const left = Math.max(0, Math.ceil(OPENING_SECONDS - run.elapsed - 1e-6));
+    const clockText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    if (openingClock.textContent !== clockText) openingClock.textContent = clockText;
+  }
+  el('progress-label').textContent = run.opening ? 'OPENING' : 'SUMMIT';
+  const { distance } = run.runner;
+  el('distance').textContent = run.opening
+    ? `${Math.ceil(SUMMIT - distance)} m to top`
+    : `${Math.floor(distance)} / ${SUMMIT} m`;
+  const start = run.opening ? OPENING_START : 0;
+  const progress = Math.max(0, (distance - start) / (SUMMIT - start));
+  el('progress').style.width = `${progress * 100}%`;
   el('race-result').hidden = !run.result;
   if (run.result !== lastResult) {
     if (run.result === 'win') {
       el('result-title').textContent = 'Summit reached';
-      el('result-description').textContent = '+1 win · Next run in a moment';
+      el('result-description').textContent = run.opening
+        ? '+1 win · 3 km climb up next'
+        : '+1 win · Next run in a moment';
       react('win', true);
       sound.effect('win');
+    } else if (run.result === 'opening-timeout') {
+      el('result-title').textContent = 'Time’s up';
+      el('result-description').textContent = '3 km climb up next';
     }
     lastResult = run.result;
   }

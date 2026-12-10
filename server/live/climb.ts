@@ -29,7 +29,7 @@ export class ClimbAudience {
     this.likes = 0;
     this.likeBurst = [];
     this.nextCrowdReaction = 0;
-    this.run = roomId ? new Run() : undefined;
+    this.run = roomId ? new Run(undefined, { opening: true }) : undefined;
     this.lastTick = performance.now();
     this.accumulator = 0;
     this.send(this.status());
@@ -45,11 +45,36 @@ export class ClimbAudience {
 
   snapshot(action?: AudienceAction): ClimbStateMessage | undefined {
     if (!this.run) return;
-    const { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result, dodges } =
-      this.run;
+    const {
+      runner,
+      props,
+      impacts,
+      hold,
+      wins,
+      round,
+      elapsed,
+      stun,
+      falling,
+      result,
+      dodges,
+      opening,
+    } = this.run;
     return {
       type: 'state',
-      frame: { runner, props, impacts, hold, wins, round, elapsed, stun, falling, result, dodges },
+      frame: {
+        runner,
+        props,
+        impacts,
+        hold,
+        wins,
+        round,
+        elapsed,
+        stun,
+        falling,
+        result,
+        dodges,
+        opening,
+      },
       action,
     };
   }

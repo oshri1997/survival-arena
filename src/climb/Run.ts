@@ -1,6 +1,8 @@
 import type { AudienceAction, DropKind } from './contracts';
 
 export const SUMMIT = 3000;
+export const OPENING_START = SUMMIT - 100;
+export const OPENING_SECONDS = 60;
 export const HALF_TRACK = 5.15;
 export const HOLD_TIME = 10;
 // These are hold stages, not seconds remaining.
@@ -60,6 +62,7 @@ export type RunFrame = Pick<
   | 'wins'
   | 'round'
   | 'elapsed'
+  | 'opening'
   | 'stun'
   | 'falling'
   | 'result'
@@ -94,7 +97,8 @@ export class Run {
   boost = 0;
   stun = 0;
   falling = 0;
-  result: 'win' | undefined;
+  result: 'win' | 'opening-timeout' | undefined;
+  opening: boolean;
   private goalDelay = 0;
   private nextProp = 0;
   private audienceDelay = 0;
@@ -102,10 +106,17 @@ export class Run {
   private sidestep?: { lane: number; until: number };
   private readonly queue: AudienceAction[] = [];
 
-  constructor(private readonly random: () => number = Math.random) {}
+  constructor(
+    private readonly random: () => number = Math.random,
+    { opening = false } = {},
+  ) {
+    this.opening = opening;
+    if (opening) this.runner.distance = OPENING_START;
+  }
 
   restart() {
     this.round++;
+    this.opening = false;
     this.hold = this.elapsed = this.goalDelay = this.boost = this.stun = this.falling = 0;
     this.audienceDelay = 0;
     this.activity = false;
@@ -238,7 +249,12 @@ export class Run {
     }
     if (!this.activity) {
       this.activity = Boolean(
-        input.drive || input.lateral || input.jump || this.runner.windup || this.queue.length,
+        this.opening ||
+        input.drive ||
+        input.lateral ||
+        input.jump ||
+        this.runner.windup ||
+        this.queue.length,
       );
       if (!this.activity) return;
     }
@@ -271,12 +287,16 @@ export class Run {
       this.hold = Math.min(HOLD_TIME, this.hold + dt);
       if (this.hold >= HOLD_TIME) this.finish();
     } else this.hold = 0;
+    if (this.opening && !this.result && this.elapsed >= OPENING_SECONDS - 1e-6) {
+      this.result = 'opening-timeout';
+      this.goalDelay = 3;
+    }
     return action;
   }
 
   private finish() {
     this.result = 'win';
-    this.goalDelay = 4.5;
+    this.goalDelay = this.opening ? 3 : 4.5;
     this.wins++;
   }
 
