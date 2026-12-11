@@ -1,4 +1,4 @@
-import { junoClip, JUNO_LINES, type JunoCue } from './contracts';
+import { johnnyClip, JOHNNY_LINES, type JohnnyCue } from './contracts';
 
 const melody = [72, 76, 79, 76, 74, 77, 81, 77, 71, 74, 79, 74, 69, 72, 76, 72];
 const bass = [48, 50, 43, 45];
@@ -25,9 +25,9 @@ export class ClimbAudio {
         this.voice.gain.value = 0.65;
         this.music.connect(context.destination);
         this.voice.connect(context.destination);
-        for (const cue of Object.keys(JUNO_LINES) as JunoCue[]) {
-          for (const take of JUNO_LINES[cue].keys()) {
-            const clipId = junoClip(cue, take);
+        for (const cue of Object.keys(JOHNNY_LINES) as JohnnyCue[]) {
+          for (const take of JOHNNY_LINES[cue].keys()) {
+            const clipId = johnnyClip(cue, take);
             void fetch(`/assets/juno/${clipId}.mp3`)
               .then((response) => {
                 if (!response.ok) throw new Error('Voice clip unavailable');
@@ -56,10 +56,10 @@ export class ClimbAudio {
     void this.context?.close().catch(() => {});
   }
 
-  speak(cue: JunoCue, take: number) {
+  speak(cue: JohnnyCue, take: number) {
     const context = this.context;
     const voice = this.voice;
-    const clip = this.clips.get(junoClip(cue, take));
+    const clip = this.clips.get(johnnyClip(cue, take));
     if (context?.state !== 'running' || !voice || !clip) return;
     this.talking?.stop();
     const source = context.createBufferSource();

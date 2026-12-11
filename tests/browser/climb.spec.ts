@@ -7,7 +7,7 @@ test('the runner climbs automatically with only the spectator HUD on screen', as
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/climb.html?demo=1');
-  await expect(page.locator('#ramp canvas')).toBeVisible();
+  await expect(page.locator('#ramp canvas')).toHaveAttribute('data-courier', 'johnny');
   await expect(page.locator('#distance')).toHaveText(/^[1-9]\d* \/ 3000 m$/);
   await expect(page.locator('button,summary')).toHaveCount(0);
   await expect(page.locator('.race-hud .audience li')).toHaveCount(6);
@@ -51,6 +51,7 @@ test('crossing course sections reuses the road buffers through the whole climb',
     Object.defineProperty(window, 'roadTestUploads', { get: () => uploads });
   });
   await page.goto('/climb.html?demo=1');
+  await expect(page.locator('#ramp canvas')).toHaveAttribute('data-courier', 'johnny');
   const started = await page.evaluate(() =>
     Number(localStorage.getItem('summit-rush.demo-start.v1')),
   );
@@ -143,7 +144,9 @@ test('portrait capture resumes the same LIVE run and shows drops made while away
   }
 });
 
-test('summit rehearsal shows the center countdown and plays Juno after a tap', async ({ page }) => {
+test('summit rehearsal shows the center countdown and plays Johnny after a tap', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     const original = AudioBufferSourceNode.prototype.start;

@@ -4,8 +4,8 @@ import {
   CLIMB_JUMP_PATH,
   CLIMB_SOCKET,
   DROP_LABELS,
-  JUNO_LINES,
-  type JunoCue,
+  JOHNNY_LINES,
+  type JohnnyCue,
   type AudienceAction,
   type ClimbMessage,
 } from './contracts';
@@ -80,18 +80,18 @@ let lastStage = 0;
 let lastImpactAt = -Infinity;
 let captionUntil = 0;
 let nextSpeechAt = 0;
-const nextTake = new Map<JunoCue, number>();
+const nextTake = new Map<JohnnyCue, number>();
 const acknowledgedGifts = new Set<string>();
 
-function react(cue: JunoCue, urgent = false) {
+function react(cue: JohnnyCue, urgent = false) {
   const now = performance.now();
   if (now < nextSpeechAt && !urgent) return false;
   nextSpeechAt = now + (cue === 'hit' || cue === 'hardHit' ? 2700 : 13000);
   const caption = el('juno-caption');
-  const takes = JUNO_LINES[cue];
+  const takes = JOHNNY_LINES[cue];
   const take = nextTake.get(cue) ?? 0;
   nextTake.set(cue, (take + 1) % takes.length);
-  caption.textContent = takes[take];
+  caption.textContent = `Johnny · ${takes[take]}`;
   caption.dataset.cue = cue;
   caption.hidden = false;
   captionUntil = now + (cue === 'hit' ? 1050 : 3100);

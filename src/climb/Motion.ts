@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { ground, incline, SLOPE } from './Canyon';
-import type { makeCourier } from './Models';
+import type { CourierRig } from './CourierAsset';
 import { JUMP_WINDUP, LAND_RECOVERY, type RunFrame } from './Run';
 
 const CYCLE = Math.PI * 2;
@@ -17,10 +17,28 @@ export class CourierMotion {
   private tumblePhase = 0;
   private initialized = false;
 
-  constructor(private readonly rig: ReturnType<typeof makeCourier>) {}
+  constructor(private rig: CourierRig) {}
+
+  replaceRig(rig: CourierRig) {
+    // Copy the displayed pose so a model loaded mid-run can join the current frame.
+    const copy = (from: CourierRig['root'], to: CourierRig['root']) => {
+      to.rotation.copy(from.rotation);
+      to.scale.copy(from.scale);
+    };
+    for (const part of ['root', 'body', 'head', 'tail'] as const) copy(this.rig[part], rig[part]);
+    rig.root.position.copy(this.rig.root.position);
+    rig.body.position.copy(this.rig.body.position);
+    rig.legs.forEach((leg, index) => {
+      leg.position.y = this.rig.legs[index].position.y;
+    });
+    for (const part of ['eyes', 'ears', 'arms', 'elbows', 'legs', 'knees', 'boots'] as const)
+      this.rig[part].forEach((joint, index) => copy(joint, rig[part][index]));
+    this.rig = rig;
+  }
 
   draw(runner: RunFrame['runner'], run: RunFrame, time: number, dt: number) {
-    const { root, body, head, eyes, ears, arms, elbows, legs, knees, boots, tail } = this.rig;
+    const { root, body, head, eyes, brows, ears, arms, elbows, legs, knees, boots, tail } =
+      this.rig;
     const { x, distance, height, speed, side, jumpSpeed, windup, landing } = runner;
     const travel = Math.hypot(distance - this.previousDistance, x - this.previousX);
     this.previousDistance = distance;
@@ -103,6 +121,11 @@ export class CourierMotion {
     head.rotation.z = -body.rotation.z * 0.48;
     const blink = Math.min(1, ((time + 0.8) % 4.3) / 0.19);
     for (const eye of eyes) eye.scale.y = 1 - 0.94 * Math.sin(blink * Math.PI);
+    brows?.forEach((brow, index) => {
+      const lift = airborneTuck * 0.04 + Math.sin(time * 1.4 + index * 0.8) * (1 - pace) * 0.009;
+      brow.position.y = MathUtils.damp(brow.position.y, lift, 16, dt);
+      brow.rotation.z = MathUtils.damp(brow.rotation.z, -bank * 0.24, 15, dt);
+    });
 
     for (const [index, limb] of legs.entries()) {
       const phase = ((this.stride + index * Math.PI) % CYCLE) / CYCLE;
@@ -178,7 +201,8 @@ export class CourierMotion {
     }
   }
   private tumble(runner: RunFrame['runner'], dt: number) {
-    const { root, body, head, eyes, ears, arms, elbows, legs, knees, boots, tail } = this.rig;
+    const { root, body, head, eyes, brows, ears, arms, elbows, legs, knees, boots, tail } =
+      this.rig;
     const progress = runner.tumble;
     const smooth = (start: number, end: number) => MathUtils.smoothstep(progress, start, end);
     const recoil = smooth(0, 0.1) * (1 - smooth(0.12, 0.28));
@@ -203,6 +227,10 @@ export class CourierMotion {
     body.scale.y = 1 - tuck * 0.06;
     head.rotation.set(tuck * 0.36 - brace * 0.26, 0, 0);
     for (const eye of eyes) eye.scale.y = 1 - tuck * 0.78;
+    brows?.forEach((brow, index) => {
+      brow.position.y = recoil * 0.052 - tuck * 0.038;
+      brow.rotation.z = (index ? 1 : -1) * tuck * 0.25;
+    });
     for (let i = 0; i < arms.length; i++) {
       const armSide = i === 0 ? -1 : 1;
       arms[i].rotation.set(

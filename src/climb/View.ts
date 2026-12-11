@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { ground, incline, makeCanyon } from './Canyon';
 import { makeCourier, makeProps } from './Models';
+import { disposeCourier, loadCourier } from './CourierAsset';
 import { CourierMotion } from './Motion';
 import { mixPose } from './LiveMotion';
 import { DROP_SPECS, SUMMIT, type FallingProp, type Impact, type RunFrame } from './Run';
@@ -39,6 +40,8 @@ export class ClimbView {
   private readonly renderer: T.WebGLRenderer;
   private readonly course: ReturnType<typeof makeCanyon>;
   private readonly motion: CourierMotion;
+  private expedition?: T.Object3D;
+  private disposed = false;
   private readonly propModels: ReturnType<typeof makeProps>;
   private readonly propViews = new Map<number, PropView>();
   private readonly lights: T.DirectionalLight;
@@ -90,7 +93,25 @@ export class ClimbView {
     this.course = makeCanyon(this.scene);
     const courier = makeCourier();
     this.motion = new CourierMotion(courier);
+    courier.root.visible = false;
     this.scene.add(courier.root);
+    void loadCourier()
+      .then((model) => {
+        if (this.disposed) {
+          disposeCourier(model.root);
+          return;
+        }
+        this.motion.replaceRig(model);
+        this.scene.remove(courier.root);
+        this.scene.add(model.root);
+        this.expedition = model.root;
+        this.canvas.dataset.courier = 'johnny';
+      })
+      .catch((error: unknown) => {
+        if (this.disposed) return;
+        courier.root.visible = true;
+        console.warn('Johnny model could not be loaded:', error);
+      });
     this.propModels = makeProps();
     this.scene.add(new T.HemisphereLight(0xffe7cf, 0x7695b3, 1.7));
     this.lights = new T.DirectionalLight(0xffcf92, 3.35);
@@ -460,7 +481,9 @@ export class ClimbView {
   }
 
   dispose() {
+    this.disposed = true;
     this.observer.disconnect();
+    if (this.expedition) disposeCourier(this.expedition);
     for (const view of this.propViews.values()) this.removeProp(view);
     this.glowTexture.dispose();
     this.renderer.dispose();

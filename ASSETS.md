@@ -40,4 +40,10 @@ The LIVE redesign brightens the floor, increases character scale, gives enemies 
 
 Summit Rush also includes an original illustrated Heart Me badge (7934) and a mountain Home Screen icon. The six vehicle models and the courier tail are original procedural meshes.
 
-The eleven original Juno voice clips in `public/assets/juno/` are synthetic English performances generated with the [Apache-2.0 Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M) with a character blend of `af_bella` (55%), `am_fenrir` (27%) and `af_heart` (18%). Each take uses individually paced phrases and a gentle upward pitch shift. The shipped clips are self-contained MP3s. The original melody, heartbeat and other audio effects are synthesized by `src/climb/Audio.ts`.
+The eleven original Johnny voice clips in `public/assets/juno/` are synthetic English performances generated with the [Apache-2.0 Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M) with a character blend of `af_bella` (55%), `am_fenrir` (27%) and `af_heart` (18%). Each take uses individually paced phrases and a gentle upward pitch shift. The shipped clips are self-contained MP3s. The original melody, heartbeat and other audio effects are synthesized by `src/climb/Audio.ts`.
+
+Johnny is an original expedition character authored in Blender. The model uses painted vertex colors and one compact GLB. Named joints connect the model to the browser’s run, jump and recovery animation. Export an editable Blender scene and an updated game model with the following command.
+
+```sh
+blender --background --python-exit-code 1 --python scripts/build-johnny.py -- --glb public/assets/climb/johnny.glb --blend Johnny.blend
+```

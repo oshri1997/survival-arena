@@ -55,9 +55,9 @@ export type AudienceAction = {
   giftSeries?: string;
 };
 
-export const JUNO_LINES = {
+export const JOHNNY_LINES = {
   hit: ['Ow!', 'Hey!'],
-  hardHit: ['Ow! My tail!', 'Dude! Right in the face!'],
+  hardHit: ['Ow! My knee!', 'Dude! Right in the face!'],
   dodge: ['Missed me!', 'Ha! Nice try!'],
   crowd: ["Guys! You're all in on this, huh?"],
   giftHit: ['Yo! Who threw that?'],
@@ -65,9 +65,9 @@ export const JUNO_LINES = {
   summitLost: ['Aw, man! I was right there!'],
   win: ['We did it! High five!'],
 } as const;
-export type JunoCue = keyof typeof JUNO_LINES;
+export type JohnnyCue = keyof typeof JOHNNY_LINES;
 
-export function junoClip(cue: JunoCue, take: number) {
+export function johnnyClip(cue: JohnnyCue, take: number) {
   return take === 0 ? cue : `${cue}-${take + 1}`;
 }
 
