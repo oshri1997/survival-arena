@@ -37,3 +37,13 @@ The LIVE redesign brightens the floor, increases character scale, gives enemies 
 `src/teams/avatars.ts` draws original illustrated human, cat and owl profile avatars using the Canvas API. `src/teams/TeamScene.ts` draws the original hex field and combat effects. These original drawings are also dedicated under CC0 1.0; no images from the supplied TikTok screenshot are reused. Optional future provider profile images remain external content and are not covered by this dedication.
 
 `public/assets/gifts/*.webp` contains ten original AI-generated illustrations created for the gift guide, packaged as individual transparent 96 × 96 icons. The file names use TikTok gift IDs verified against the [Euler Stream catalog](https://www.eulerstream.com/docs/tiktok-gifts-list).
+
+Summit Rush also includes an original illustrated Heart Me badge (7934) and a mountain Home Screen icon. The six vehicle models and the courier tail are original procedural meshes.
+
+The eleven original Johnny voice clips in `public/assets/juno/` are synthetic English performances generated with the [Apache-2.0 Kokoro v1.0 model](https://huggingface.co/hexgrad/Kokoro-82M) with a character blend of `af_bella` (55%), `am_fenrir` (27%) and `af_heart` (18%). Each take uses individually paced phrases and a gentle upward pitch shift. The shipped clips are self-contained MP3s. The original melody, heartbeat and other audio effects are synthesized by `src/climb/Audio.ts`.
+
+Johnny is an original expedition character authored in Blender. The compact GLB contains sculpted cloth and a vertex-painted face with a continuous smile and rounded eyelids. Named joints connect the model to the browser’s run, jump and recovery animation. Export an editable Blender scene and an updated game model with the following command.
+
+```sh
+blender --background --python-exit-code 1 --python scripts/build-johnny.py -- --glb public/assets/climb/johnny-face.glb --blend Johnny.blend
+```
