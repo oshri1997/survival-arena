@@ -17,7 +17,7 @@ export interface CourierRig {
 }
 
 export async function loadCourier(): Promise<CourierRig> {
-  const { scene } = await new GLTFLoader().loadAsync('/assets/climb/johnny-trail.glb');
+  const { scene } = await new GLTFLoader().loadAsync('/assets/climb/johnny-face.glb');
   try {
     const pivot = (name: string) => {
       const node = scene.getObjectByName(name);

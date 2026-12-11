@@ -3,6 +3,7 @@
 import argparse
 import math
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 import bpy
@@ -531,9 +532,19 @@ def character():
         (0.442, 0, 0.067, 0.018, 0.026),
     ]
 
+    # Give the muzzle and lower eyelids their own surface resolution.
+    profile = []
+    for lower, upper in pairwise(skull):
+        detail = 3 if -0.335 <= lower[0] <= 0.16 else 1
+        profile.extend(
+            tuple(a + (b - a) * step / detail for a, b in zip(lower, upper))
+            for step in range(detail)
+        )
+    skull = [*profile, skull[-1]]
+
     def cheeks(x, y):
-        nose_bridge = 0.047 * math.exp(-((x / 0.067) ** 2) - ((y + 0.018) / 0.121) ** 2)
-        nose = 0.105 * math.exp(-((x / 0.078) ** 2) - ((y + 0.102) / 0.055) ** 2)
+        nose_bridge = 0.049 * math.exp(-((x / 0.067) ** 2) - ((y + 0.018) / 0.121) ** 2)
+        nose = 0.103 * math.exp(-((x / 0.083) ** 2) - ((y + 0.096) / 0.069) ** 2)
         nose_wing = 0.031 * math.exp(
             -(((abs(x) - 0.048) / 0.048) ** 2) - ((y + 0.133) / 0.041) ** 2
         )
@@ -549,7 +560,7 @@ def character():
         return x, y, z - cheeks(x, y) * (1 - ease(-0.193, 0.03, z))
 
     def face(x, y):
-        for a, b in zip(skull, skull[1:]):
+        for a, b in pairwise(skull):
             if a[0] <= y <= b[0]:
                 t = (y - a[0]) / (b[0] - a[0])
                 width = a[3] + (b[3] - a[3]) * t
@@ -559,8 +570,24 @@ def character():
                 return deform_head(x, y, front)[2]
         return -0.15
 
+    def face_paint(x, y, z):
+        base = skin(x, y, z)
+        nose_tip = math.exp(-((x / 0.078) ** 2) - ((y + 0.104) / 0.065) ** 2) * (
+            1 - ease(-0.225, 0.03, z)
+        )
+        crease = math.exp(
+            -(((abs(x) - 0.044) / 0.024) ** 2) - ((y + 0.145) / 0.012) ** 2
+        )
+        underside = math.exp(-((x / 0.080) ** 2) - ((y + 0.158) / 0.021) ** 2)
+        warm = blend(base, blush, nose_tip * 0.29)
+        return blend(
+            warm,
+            skin_shadow,
+            (crease * 0.23 + underside * 0.11) * (1 - ease(-0.28, -0.08, z)),
+        )
+
     head = Art(head_joint)
-    head.loft(skull, skin, 64, deform=deform_head)
+    head.loft(skull, face_paint, 76, deform=deform_head)
     for side in (-1, 1):
         head.oval(
             (side * 0.395, -0.096, 0.023),
@@ -578,13 +605,6 @@ def character():
             10,
             lean=side * 0.014,
         )
-        head.oval(
-            (side * 0.045, -0.143, face(side * 0.045, -0.143) - 0.002),
-            (0.014, 0.006, 0.004),
-            skin_shadow,
-            10,
-            6,
-        )
         for x, y, size in [
             (side * 0.217, -0.132, 0.0064),
             (side * 0.249, -0.118, 0.0057),
@@ -592,39 +612,81 @@ def character():
             (side * 0.201, -0.151, 0.0045),
         ]:
             head.oval(
-                (x, y, face(x, y) - 0.002),
-                (size, size * 0.72, 0.003),
+                (x, y, face(x, y) - 0.0008),
+                (size, size * 0.72, 0.0014),
                 rgb("AD674F"),
                 9,
                 5,
             )
 
-    # An asymmetric, slightly open grin, with a single subtle plane of upper teeth.
-    def mouth_point(radius, u, v):
-        x = 0.012 + u * 0.109 * radius
-        center = -0.232 + 0.019 * u + 0.029 * (u * radius) ** 2
-        y = center + v * radius * (0.012 if v > 0 else 0.03)
-        return x, y, face(x, y) - 0.0065
-
-    front_patch(head, mouth_point, rgb("63342B"), (0.003, 0.46, 0.77, 1), 38)
-
-    def teeth_point(radius, u, v):
-        x = 0.015 + u * 0.074 * radius
-        y = -0.23 + 0.021 * u + 0.013 * (u * radius) ** 2 + v * 0.007 * radius
-        return x, y, face(x, y) - 0.0082
-
-    front_patch(head, teeth_point, rgb("F7DFC1"), (0.003, 0.65, 1), 30)
-    head.tube(
-        rounded_path(
-            [
-                (-0.052, -0.264, face(-0.052, -0.264) - 0.004, 0.004),
-                (0.012, -0.271, face(0.012, -0.271) - 0.005, 0.007),
-                (0.075, -0.248, face(0.075, -0.248) - 0.004, 0.003),
-            ]
-        ),
-        blend(skin_mid, blush, 0.48),
-        7,
+    # Model the lips, opening, and visible tooth line on one continuous surface.
+    # Separate decals on a curved face can intersect as the head turns.
+    smile_rows = (
+        -0.28,
+        -0.12,
+        -0.035,
+        0.025,
+        0.22,
+        0.43,
+        0.49,
+        0.68,
+        0.89,
+        0.975,
+        1.035,
+        1.12,
+        1.26,
     )
+    smile_points, smile_faces = [], []
+
+    def smile_shape(u):
+        center = -0.236 + 0.013 * u + 0.028 * u * u
+        taper = max(0.014, 1 - u * u) ** 0.71
+        return center - 0.021 * taper, 0.038 * taper
+
+    for row in smile_rows:
+        for i in range(49):
+            u = (i - 24) / 24
+            x = 0.008 + u * 0.108
+            bottom, height = smile_shape(u)
+            y = bottom + row * height
+            # The raised lip follows the opening. Its boundary fades onto the cheek.
+            lip = (
+                math.exp(-(((row + 0.086) / 0.13) ** 2)) * 0.009
+                + math.exp(-(((row - 1.08) / 0.11) ** 2)) * 0.006
+            )
+            depth = 0.0075 + lip * max(0, 1 - u * u)
+            smile_points.append((x, y, face(x, y) - depth))
+    for row in range(len(smile_rows) - 1):
+        for i in range(48):
+            at = row * 49 + i
+            smile_faces.append((at, at + 49, at + 50, at + 1))
+
+    def smile_color(x, y, z):
+        u = (x - 0.008) / 0.108
+        bottom, height = smile_shape(u)
+        v = (y - bottom) / height
+        inner = (
+            ease(-0.018, 0.043, v)
+            * (1 - ease(0.925, 1.018, v))
+            * (1 - ease(0.89, 1, abs(u)))
+        )
+        lower_lip = math.exp(-(((v + 0.09) / 0.14) ** 2)) * 0.37
+        upper_lip = math.exp(-(((v - 1.07) / 0.12) ** 2)) * 0.27
+        lip_color = blend(
+            skin(x, y, z),
+            rgb("BA6F60"),
+            (lower_lip + upper_lip) * (1 - ease(0.6, 0.99, abs(u))),
+        )
+        throat = blend(rgb("713E37"), rgb("422727"), ease(0.23, 0.93, v))
+        teeth = (
+            ease(0.45, 0.53, v)
+            * (1 - ease(0.90, 0.974, v))
+            * (1 - ease(0.67, 0.88, abs(u)))
+        )
+        inside = blend(throat, rgb("F8DEC2"), teeth)
+        return blend(lip_color, inside, inner)
+
+    head.surface(smile_points, smile_faces, smile_color)
 
     # Tousled curls grow out of a single swept hairline. Highlights are vertex painted.
     scalp, faces = [], []
@@ -704,93 +766,117 @@ def character():
         head.tube(rounded_path(path), hair, 14)
     head.mesh(materials)
 
-    for suffix, side in [("L", -1), ("R", 1)]:
-        cx, cy = side * 0.153, 0.021
+    def sculpt_eye(suffix, side):
+        cx, cy = side * 0.155, 0.026
+        eye_width = 0.099
+        iris_x, iris_y = 0.046, 0.043
+        gaze_x, gaze_y = 0.003, 0.003
 
-        def eye_coords(radius, u, v, offset=0):
-            x = cx + u * radius * 0.105
-            edge = math.sqrt(max(0, 1 - u * u)) ** 0.38
-            upper = 0.074 if v > 0 else 0.052
-            y = cy + u * radius * side * 0.008 + v * radius * upper * edge
-            nx, ny = (x - cx) / 0.105, (y - cy) / 0.075
-            bulge = 0.024 * max(0, 1 - nx * nx - ny * ny)
-            return x, y, face(x, y) - 0.008 - bulge - offset
+        def eye_edge(u, v):
+            # A rounded outer corner and a lower tear duct keep the expression soft.
+            x = u * eye_width
+            tilt = u * side * 0.011
+            y = tilt + v * (0.066 if v > 0 else 0.044) * (0.82 + 0.18 * abs(v))
+            return x, y
+
+        def eye_depth(x, y):
+            bx, by = x / eye_width, y / 0.072
+            bulge = 0.024 * max(0, 1 - bx * bx - by * by)
+            return face(cx + x, cy + y) - 0.011 - bulge
 
         eyelid = Art(head_joint)
 
-        def lid_point(radius, u, v):
-            x, y, z = eye_coords(radius, u, v)
-            return (
-                x,
-                y,
-                z + ease(0.96, 1.29, radius) * 0.011 + (0.002 if v < 0 else -0.004),
-            )
+        def lid_point(r, u, v):
+            x, y = eye_edge(u, v)
+            x, y = x * r, y * r
+            ridge = math.exp(-(((r - 1.02) / 0.12) ** 2)) * (0.009 if v > 0 else 0.005)
+            inner = eye_depth(x, y) - ridge
+            outer = face(cx + x, cy + y) + 0.005
+            blend_to_cheek = ease(1.02, 1.36, r)
+            z = inner + (outer - inner) * blend_to_cheek
+            return cx + x, cy + y, z
 
         def lid_color(x, y, z):
-            crease = ease(0.038, 0.102, y) * (0.66 + 0.18 * math.cos((x - cx) * 11))
-            return blend(skin(x, y, z), rgb("915446"), crease * 0.47)
+            warm = ease(0.02, 0.085, y) * (0.64 + 0.26 * math.cos((x - cx) * 11))
+            raised = face(x, y) - z
+            return blend(
+                face_paint(x, y, z), rgb("B47965"), warm * ease(0, 0.04, raised) * 0.44
+            )
 
         front_patch(
             eyelid,
             lid_point,
             lid_color,
-            (0.94, 1.025, 1.11, 1.23, 1.38),
-            36,
+            (0.946, 1.002, 1.105, 1.225, 1.38),
+            48,
             center=False,
         )
-        lid_outline = []
-        for i in range(13):
-            t = math.pi * i / 12
-            x, y, z = eye_coords(1.015, math.cos(t), math.sin(t), 0.004)
-            lid_outline.append((x, y, z, 0.004 + 0.003 * math.sin(t)))
-        eyelid.tube(lid_outline, rgb("754837"), 7)
+        shadow = []
+        for i in range(17):
+            angle = 0.07 + (math.pi - 0.14) * i / 16
+            x, y, z = lid_point(0.981, math.cos(angle), math.sin(angle))
+            shadow.append((x, y, z - 0.0009, 0.0014 + 0.0021 * math.sin(angle)))
+        eyelid.tube(shadow, rgb("805344"), 7)
         eyelid.mesh(materials)
 
         eye = Art(joint("Eye" + suffix, (cx, cy, 0), head_joint))
 
-        def white_point(radius, u, v):
-            x, y, z = eye_coords(radius, u, v, 0.002)
-            return x - cx, y - cy, z
+        def eye_point(r, u, v):
+            iris_boundary = 0.56
+            if r <= iris_boundary:
+                t = r / iris_boundary
+                x, y = gaze_x + u * iris_x * t, gaze_y + v * iris_y * t
+            else:
+                tx, ty = eye_edge(u, v)
+                t = (r - iris_boundary) / (1 - iris_boundary)
+                x = (1 - t) * (gaze_x + u * iris_x) + t * tx
+                y = (1 - t) * (gaze_y + v * iris_y) + t * ty
+            return x, y, eye_depth(x, y)
 
+        def eye_color(x, y, z):
+            qx, qy = (x - gaze_x) / iris_x, (y - gaze_y) / iris_y
+            iris = math.hypot(qx, qy)
+            pupil = 1 - ease(0.44, 0.52, iris)
+            fibers = 0.5 + 0.5 * math.sin(math.atan2(qy, qx) * 27 + 0.5 * iris)
+            pigment = blend(honey, rgb("916B3C"), fibers * 0.35)
+            pigment = blend(pigment, rgb("483D31"), ease(0.73, 0.99, iris) * 0.86)
+            tint = blend(pigment, ink, pupil)
+            white = blend(paper, rgb("CFAD9F"), ease(0.015, 0.072, y) * 0.43)
+            return blend(tint, white, ease(0.972, 1.055, iris))
+
+        # The iris is painted into the same curved surface as the white of the eye.
         front_patch(
             eye,
-            white_point,
-            lambda x, y, z: blend(paper, rgb("C3A69D"), ease(0.019, 0.077, y) * 0.39),
-            (0.002, 0.35, 0.66, 0.86, 1),
-            38,
+            eye_point,
+            eye_color,
+            (
+                0.002,
+                0.13,
+                0.24,
+                0.28,
+                0.37,
+                0.46,
+                0.52,
+                0.552,
+                0.56,
+                0.582,
+                0.66,
+                0.77,
+                0.88,
+                1,
+            ),
+            48,
             1,
         )
-
-        gaze_x, gaze_y = -side * 0.007, -0.004
-
-        def iris_point(radius, u, v, offset):
-            x = gaze_x + u * radius * 0.053
-            y = gaze_y + v * radius * 0.057
-            bulge = 0.024 * max(0, 1 - (x / 0.105) ** 2 - (y / 0.075) ** 2)
-            return x, y, face(x + cx, y + cy) - 0.009 - bulge - offset
-
-        def iris_color(x, y, z):
-            r = math.hypot((x - gaze_x) / 0.053, (y - gaze_y) / 0.057)
-            if r < 0.55:
-                return ink
-            grain = math.sin(math.atan2(y - gaze_y, x - gaze_x) * 19)
-            return blend(
-                honey, river_dark, ease(0.76, 1, r) * 0.72 + (1 + grain) * 0.07
+        for u, v, r in [(-0.39, 0.44, 0.010), (0.33, -0.31, 0.0042)]:
+            x, y = gaze_x + u * iris_x, gaze_y + v * iris_y
+            eye.oval(
+                (x, y, eye_depth(x, y) - 0.0028), (r, r * 0.92, 0.002), paper, 14, 7, 1
             )
-
-        front_patch(
-            eye,
-            lambda r, u, v: iris_point(r, u, v, 0.0035),
-            iris_color,
-            (0.002, 0.27, 0.53, 0.56, 0.65, 0.79, 0.92, 1),
-            34,
-            1,
-        )
-        for u, v, r in [(-0.35, 0.45, 0.009), (0.28, -0.30, 0.004)]:
-            x, y, z = iris_point(1, u, v, 0.0065)
-            eye.oval((x, y, z), (r, r * 0.93, 0.0025), paper, 12, 6, 1)
         eye.mesh(materials)
 
+    for suffix, side in [("L", -1), ("R", 1)]:
+        sculpt_eye(suffix, side)
         brow = Art(joint("Brow" + suffix, (side * 0.156, 0, 0), head_joint))
         points = []
         for dx, y, r in [
@@ -833,7 +919,7 @@ def character():
                 (0.038, -side * 0.003, 0.01, 0.087, 0.092),
                 (0.064, -side * 0.016, 0.01, 0.037, 0.046),
             ],
-            lambda x, y, z: cloth(x + side * 0.32, y + 1.22, z),
+            lambda x, y, z, side=side: cloth(x + side * 0.32, y + 1.22, z),
             24,
             deform=lambda x, y, z: (
                 x + 0.006 * math.sin(y * 61),
@@ -1017,7 +1103,7 @@ def character():
     return root
 
 
-def portrait_scene(back=False):
+def portrait_scene(view):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 32
@@ -1059,11 +1145,18 @@ def portrait_scene(back=False):
         light.data.color = color
         light.data.size = size
         aim(light, (0, 0, 1.15))
-    bpy.ops.object.camera_add(location=(2.7, -5.5 if back else 7, 2.81))
+    camera_positions = {
+        "full": (2.7, 7, 2.81),
+        "back": (2.7, -5.5, 2.81),
+        "front": (0, 7, 2.2),
+        "detail": (2.65, 7, 2.78),
+    }
+    bpy.ops.object.camera_add(location=camera_positions[view])
     scene.camera = bpy.context.object
     scene.camera.data.type = "ORTHO"
-    scene.camera.data.ortho_scale = 2.92
-    aim(scene.camera, (0, 0, 1.23))
+    tight = view in ("front", "detail")
+    scene.camera.data.ortho_scale = 1.47 if tight else 2.92
+    aim(scene.camera, (0, 0, 1.67 if tight else 1.23))
     return scene
 
 
@@ -1072,13 +1165,17 @@ def main():
     parser.add_argument("--glb", type=Path, required=True)
     parser.add_argument("--blend", type=Path)
     parser.add_argument("--render", type=Path)
-    parser.add_argument("--back", action="store_true")
+    views = parser.add_mutually_exclusive_group()
+    views.add_argument(
+        "--view", choices=("full", "back", "front", "detail"), default="full"
+    )
+    views.add_argument("--back", dest="view", action="store_const", const="back")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     character()
     bpy.ops.export_scene.gltf(filepath=str(args.glb.resolve()), export_format="GLB")
     if args.blend or args.render:
-        scene = portrait_scene(args.back)
+        scene = portrait_scene(args.view)
         if args.blend:
             bpy.context.preferences.filepaths.save_version = 0
             bpy.ops.wm.save_as_mainfile(filepath=str(args.blend.resolve()))
