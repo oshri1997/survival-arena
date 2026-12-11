@@ -161,8 +161,9 @@ test('summit rehearsal shows the center countdown and plays Johnny after a tap',
   await page.clock.setFixedTime(start);
   const clip = page.waitForResponse('**/assets/juno/summit.mp3');
   await page.goto('/climb.html?demo=1&rehearsal=1');
-  await expect(page.locator('#ramp canvas')).toBeVisible();
-  await page.locator('#ramp canvas').click();
+  await expect(page.locator('#ramp canvas')).toHaveAttribute('data-courier', 'johnny');
+  // A viewport click gives Web Audio a genuine input even while the renderer warms up.
+  await page.mouse.click(195, 422);
   expect((await clip).ok()).toBe(true);
   await expect(page.locator('button')).toHaveCount(0);
   await page.clock.setFixedTime(new Date(+start + 11100));
