@@ -77,7 +77,7 @@ class Art:
         self.faces.extend(tuple(start + i for i in face) for face in faces)
         self.groups.extend([finish] * len(faces))
 
-    def loft(self, sections, color, sides=24, finish=0, contour=None):
+    def loft(self, sections, color, sides=24, finish=0, contour=None, deform=None):
         # The rings run from the bottom to the top. Smaller ends give softly beveled caps.
         points = []
         for y, x, z, width, depth in sections:
@@ -86,7 +86,8 @@ class Art:
                 u, v = math.cos(angle), math.sin(angle)
                 if contour:
                     u, v = contour(u, v)
-                points.append((x + width * u, y, z + depth * v))
+                point = (x + width * u, y, z + depth * v)
+                points.append(deform(*point) if deform else point)
         faces = [tuple(range(sides))]
         for row in range(len(sections) - 1):
             for col in range(sides):
@@ -180,454 +181,837 @@ class Art:
         obj.parent = self.parent
 
 
-cream = rgb("FFE5BD")
-gold = rgb("EDB062")
-saffron = rgb("FF9850")
-orange = rgb("E9632B")
-burnt = rgb("9E351D")
-ink = rgb("21363D")
-leather = rgb("544137")
-slate = rgb("3A5B6C")
-teal = rgb("388B88")
-deep_teal = rgb("245256")
-mint = rgb("AAF4D4")
-paper = rgb("FFF3DF")
-berry = rgb("63332C")
-brass = rgb("CCA46B")
+ink = rgb("272228")
+paper = rgb("FFF1DE")
+
+
+def front_patch(art, point, color, rings, sides=36, finish=0, center=True):
+    """Project nested contours onto the face or fabric surface with front-facing normals."""
+    verts = [
+        point(radius, math.cos(TAU * i / sides), math.sin(TAU * i / sides))
+        for radius in rings
+        for i in range(sides)
+    ]
+    faces = [tuple(reversed(range(sides)))] if center else []
+    for row in range(len(rings) - 1):
+        for i in range(sides):
+            current = row * sides + i
+            following = row * sides + (i + 1) % sides
+            faces.append((current, following, following + sides, current + sides))
+    art.surface(verts, faces, color, finish)
+
+
+def rounded_path(path):
+    """Resample the large shapes so the silhouette has no visible joins."""
+    points = []
+    for i in range(len(path) - 1):
+        a, b, c, d = (
+            path[max(0, i - 1)],
+            path[i],
+            path[i + 1],
+            path[min(len(path) - 1, i + 2)],
+        )
+        for step in range(3):
+            t = step / 3
+            points.append(
+                tuple(
+                    (
+                        2 * b1
+                        + (c1 - a1) * t
+                        + (2 * a1 - 5 * b1 + 4 * c1 - d1) * t * t
+                        + (3 * b1 - a1 - 3 * c1 + d1) * t * t * t
+                    )
+                    / 2
+                    for a1, b1, c1, d1 in zip(a, b, c, d)
+                )
+            )
+    return [*points, path[-1]]
 
 
 def character():
+    sand = rgb("E8C99D")
+    sand_fold = rgb("B99264")
+    fleece = rgb("F5DFC1")
+    river = rgb("347CA4")
+    river_light = rgb("58AEC7")
+    river_dark = rgb("214960")
+    navy = rgb("26384A")
+    thread = rgb("CCDAE0")
+    skin_light = rgb("FFC891")
+    skin_mid = rgb("E9AA7D")
+    skin_shadow = rgb("BD7659")
+    blush = rgb("D77D62")
+    hair_dark = rgb("302323")
+    hair_mid = rgb("674032")
+    hair_light = rgb("A27248")
+    honey = rgb("A47541")
+    rust = rgb("D94E27")
+    ember = rgb("FD8840")
+
     materials = [
-        material(
-            "Painted skin, hair and expedition gear", (1, 1, 1), 0.76, vertex=True
-        ),
-        material("Polished lenses and nose", (1, 1, 1), 0.27, vertex=True),
-        material("Brushed expedition metal", (1, 1, 1), 0.49, 0.42, vertex=True),
-        material("Pack indicator", mint, 0.38, emission=0.8),
+        material("Painted sculpt and woven fabrics", (1, 1, 1), 0.82, vertex=True),
+        material("Eye catchlights", (1, 1, 1), 0.36, vertex=True),
+        material("Trail hardware", (1, 1, 1), 0.48, 0.42, vertex=True),
     ]
+
     root = joint("Johnny")
     body_joint = joint("Body", parent=root)
-    head_joint = joint("Head", (0, 1.61, -0.05), body_joint)
+    head_joint = joint("Head", (0, 1.64, -0.055), body_joint)
+
+    def cloth(x, y, z):
+        fold = math.sin(27 * y + 9 * x + 3 * math.sin(4 * x))
+        rib = math.cos(10 * x + 13 * z)
+        shade = 0.38 + 0.24 * ease(0.64, 1.44, y) + 0.12 * fold * rib
+        return blend(sand_fold, fleece, shade)
+
+    def skin(x, y, z):
+        flush = math.exp(-(((abs(x) - 0.24) / 0.155) ** 2) - ((y + 0.127) / 0.125) ** 2)
+        warm = blend(skin_shadow, skin_light, 0.45 + ease(-0.34, 0.23, y) * 0.5)
+        return blend(warm, blush, flush * (1 - ease(-0.18, 0.12, z)) * 0.36)
+
+    def hair(x, y, z):
+        sweep = (
+            0.55
+            + 0.25 * math.sin(11 * x + 8 * z + 3 * y)
+            + 0.08 * math.sin(38 * x + 21 * z)
+        )
+        color = blend(hair_dark, hair_mid, ease(0.08, 0.48, y) * 0.85)
+        return blend(color, hair_light, sweep * ease(0.22, 0.58, y) * 0.57)
+
+    # Lower waist stays blue. The knit top drapes over the hips and shoulders.
     body = Art(body_joint)
     body.loft(
         [
-            (0.55, 0, 0.025, 0.31, 0.229),
-            (0.62, 0, 0.02, 0.415, 0.30),
-            (0.76, 0, 0.02, 0.449, 0.32),
-            (0.89, 0, 0.005, 0.43, 0.325),
-            (1.055, 0, 0.007, 0.46, 0.344),
-            (1.24, 0, 0.007, 0.47, 0.309),
-            (1.35, 0, -0.015, 0.397, 0.259),
-            (1.44, 0, -0.025, 0.291, 0.208),
-            (1.49, 0, -0.025, 0.21, 0.171),
+            (0.555, 0, 0.014, 0.26, 0.19),
+            (0.61, 0, 0.024, 0.326, 0.225),
+            (0.705, 0, 0.025, 0.365, 0.251),
+            (0.83, 0, 0.016, 0.358, 0.257),
+            (0.90, 0, 0.01, 0.33, 0.232),
         ],
-        lambda x, y, z: blend(
-            deep_teal,
-            blend(teal, slate, ease(0.2, 0.34, abs(z))),
-            ease(0.57, 1.44, y) * 0.9,
+        lambda x, y, z: blend(navy, river_dark, ease(0.56, 0.88, y) * 0.65),
+        28,
+    )
+    body.loft(
+        [
+            (0.728, 0, 0.014, 0.327, 0.251),
+            (0.756, 0, 0.016, 0.352, 0.269),
+            (0.783, 0, 0.013, 0.361, 0.27),
+            (0.817, -0.005, 0.009, 0.364, 0.269),
+            (0.856, -0.008, 0.007, 0.374, 0.266),
+            (0.891, -0.008, 0.005, 0.365, 0.273),
+            (0.938, 0, 0.005, 0.362, 0.264),
+            (0.983, -0.01, 0.006, 0.363, 0.267),
+            (1.034, 0.004, 0.01, 0.373, 0.275),
+            (1.091, 0, 0.01, 0.388, 0.268),
+            (1.14, 0, 0.011, 0.403, 0.252),
+            (1.205, 0, 0.002, 0.403, 0.224),
+            (1.275, 0, -0.015, 0.379, 0.203),
+            (1.343, 0, -0.018, 0.30, 0.197),
+            (1.401, 0, -0.028, 0.232, 0.178),
+            (1.43, 0, -0.027, 0.181, 0.152),
+        ],
+        cloth,
+        36,
+        deform=lambda x, y, z: (
+            x,
+            y + 0.011 * math.sin(x * 23 + y * 8),
+            z + 0.008 * math.cos(x * 24 + y * 21),
         ),
     )
-    body.pad((0, 0.74, 0.015), (0.85, 0.12, 0.61), ink)
-    body.pad((0, 0.745, -0.305), (0.184, 0.108, 0.042), brass, 2)
-    body.pad((0, 0.745, -0.332), (0.101, 0.056, 0.022), deep_teal)
-    body.tube(
+    body.loft(
         [
-            (0, 0.81, -0.32, 0.014),
-            (0, 1.01, -0.346, 0.014),
-            (0, 1.23, -0.31, 0.014),
-            (0, 1.41, -0.253, 0.014),
+            (1.386, 0, -0.018, 0.171, 0.162),
+            (1.45, 0, -0.019, 0.170, 0.156),
+            (1.59, 0, -0.038, 0.135, 0.136),
         ],
-        gold,
+        lambda x, y, z: blend(skin_shadow, skin_mid, ease(1.38, 1.57, y)),
+        24,
     )
-    body.pad((0.024, 1.267, -0.315), (0.056, 0.071, 0.035), brass, 2)
-
+    body.tube(
+        rounded_path(
+            [
+                (-0.264, 0.807, -0.17, 0.009),
+                (-0.16, 0.791, -0.238, 0.009),
+                (0.028, 0.784, -0.265, 0.010),
+                (0.19, 0.794, -0.226, 0.008),
+                (0.287, 0.823, -0.143, 0.006),
+            ]
+        ),
+        sand_fold,
+        7,
+    )
+    # Low relief kangaroo pocket sewn into the front rather than attached plates.
+    body.loft(
+        [
+            (0.857, 0, -0.228, 0.13, 0.031),
+            (0.864, 0, -0.222, 0.192, 0.049),
+            (0.914, 0, -0.232, 0.214, 0.059),
+            (0.974, 0, -0.232, 0.191, 0.057),
+            (1.018, 0, -0.234, 0.13, 0.043),
+        ],
+        lambda x, y, z: blend(sand_fold, sand, ease(0.84, 1.03, y) * 0.85),
+        24,
+    )
     for side in (-1, 1):
-        body.pad((side * 0.235, 1.065, -0.284), (0.229, 0.177, 0.071), deep_teal)
         body.tube(
-            [
-                (side * 0.144, 1.122, -0.318, 0.009),
-                (side * 0.218, 1.126, -0.326, 0.012),
-                (side * 0.308, 1.128, -0.321, 0.009),
-            ],
-            gold,
+            rounded_path(
+                [
+                    (side * 0.134, 1.009, -0.264, 0.007),
+                    (side * 0.176, 0.976, -0.277, 0.009),
+                    (side * 0.193, 0.937, -0.273, 0.010),
+                    (side * 0.197, 0.904, -0.255, 0.005),
+                ]
+            ),
+            sand_fold,
+            7,
         )
+
+        # Bag webbing curves over each shoulder and is stitched into the back.
         body.tube(
-            [
-                (side * 0.343, 0.796, -0.172, 0.035),
-                (side * 0.359, 0.98, -0.22, 0.04),
-                (side * 0.314, 1.2, -0.23, 0.044),
-                (side * 0.263, 1.399, -0.151, 0.043),
-                (side * 0.235, 1.435, 0.014, 0.044),
-                (side * 0.276, 1.36, 0.209, 0.048),
-                (side * 0.32, 1.2, 0.328, 0.042),
-            ],
-            leather,
+            rounded_path(
+                [
+                    (side * 0.273, 0.849, -0.167, 0.026),
+                    (side * 0.287, 0.992, -0.212, 0.034),
+                    (side * 0.278, 1.15, -0.197, 0.035),
+                    (side * 0.23, 1.315, -0.128, 0.035),
+                    (side * 0.209, 1.362, 0.031, 0.034),
+                    (side * 0.242, 1.278, 0.157, 0.033),
+                    (side * 0.255, 1.149, 0.256, 0.032),
+                ]
+            ),
+            river_dark,
             10,
         )
-        body.pad((side * 0.313, 1.205, -0.272), (0.085, 0.089, 0.036), brass, 2)
+        body.pad((side * 0.284, 1.012, -0.23), (0.078, 0.071, 0.036), navy, 2)
+        body.pad((side * 0.284, 1.014, -0.251), (0.053, 0.021, 0.01), thread)
 
-    # Bandana folds follow the neck and peak above the zipper.
+    # The scarf sits below the jawline and drapes diagonally over the chest.
     body.loft(
         [
-            (1.333, 0, -0.025, 0.26, 0.26),
-            (1.397, 0, -0.03, 0.425, 0.343),
-            (1.46, 0, -0.024, 0.439, 0.35),
-            (1.506, 0, -0.016, 0.422, 0.312),
-            (1.539, 0, 0, 0.33, 0.25),
+            (1.345, 0, -0.006, 0.19, 0.181),
+            (1.378, 0, -0.016, 0.224, 0.2),
+            (1.421, 0, -0.019, 0.228, 0.204),
+            (1.46, 0, -0.016, 0.217, 0.186),
         ],
-        lambda x, y, z: blend(burnt, saffron, ease(1.34, 1.52, y) * 0.86),
+        lambda x, y, z: blend(rust, ember, ease(1.34, 1.46, y)),
+        28,
+        deform=lambda x, y, z: (x, y + 0.018 * math.sin(6 * x + 2 * z), z),
     )
     body.loft(
         [
-            (1.095, 0.115, -0.35, 0.017, 0.02),
-            (1.215, 0.075, -0.353, 0.137, 0.05),
-            (1.35, 0.02, -0.344, 0.233, 0.064),
-            (1.461, 0, -0.326, 0.25, 0.054),
+            (1.117, 0.119, -0.245, 0.009, 0.009),
+            (1.185, 0.087, -0.23, 0.098, 0.025),
+            (1.265, 0.041, -0.219, 0.164, 0.038),
+            (1.34, -0.015, -0.193, 0.196, 0.04),
+            (1.397, -0.026, -0.172, 0.168, 0.03),
         ],
-        lambda x, y, z: blend(rgb("BB421F"), saffron, ease(1.095, 1.38, y)),
+        lambda x, y, z: blend(
+            rust, ember, 0.22 + 0.68 * ease(1.11, 1.42, y) + 0.08 * math.sin(18 * x)
+        ),
+        24,
     )
     body.tube(
-        [
-            (-0.21, 1.42, -0.36, 0.01),
-            (-0.07, 1.357, -0.391, 0.012),
-            (0.081, 1.361, -0.4, 0.011),
-            (0.221, 1.428, -0.355, 0.01),
-        ],
-        gold,
-    )
-
-    # The trail pack fills the silhouette seen from the follow camera.
-    body.pad((0, 1.055, 0.362), (0.823, 0.766, 0.41), ink)
-    body.pad((0, 1.06, 0.477), (0.729, 0.65, 0.36), deep_teal)
-    body.pad((0, 0.969, 0.626), (0.547, 0.375, 0.15), slate)
-    body.pad((0, 1.155, 0.635), (0.65, 0.209, 0.159), teal)
-    body.pad((0, 1.344, 0.452), (0.72, 0.182, 0.242), blend(burnt, orange, 0.72))
-    for side in (-1, 1):
-        body.pad((side * 0.255, 1.353, 0.463), (0.071, 0.213, 0.272), leather)
-        body.pad((side * 0.276, 0.936, 0.633), (0.047, 0.196, 0.054), leather)
-        body.pad((side * 0.278, 0.903, 0.663), (0.083, 0.072, 0.044), brass, 2)
-        body.pad((side * 0.431, 1.01, 0.344), (0.135, 0.235, 0.249), slate)
-        body.tube(
+        rounded_path(
             [
-                (side * 0.276, 1.185, 0.707, 0.009),
-                (side * 0.186, 1.16, 0.716, 0.011),
-                (side * 0.08, 1.15, 0.72, 0.008),
-            ],
-            gold,
-        )
-    body.oval((0, 1.046, 0.714), (0.124, 0.108, 0.026), ink, 20, 10)
-    body.oval((0, 1.046, 0.733), (0.097, 0.086, 0.015), brass, 16, 8, 2)
-    body.tube(
-        [
-            (-0.059, 1.019, 0.754, 0.012),
-            (-0.014, 1.073, 0.757, 0.012),
-            (0.009, 1.046, 0.758, 0.011),
-            (0.033, 1.081, 0.756, 0.012),
-            (0.066, 1.019, 0.753, 0.012),
-        ],
-        mint,
-        6,
-    )
-    for x in (-0.047, 0, 0.047):
-        body.oval((x, 0.89, 0.707), (0.013, 0.015, 0.006), mint, 10, 6, 3)
-    body.mesh(materials)
-
-    skin_light = rgb("FFD0A3")
-    skin_shadow = rgb("BC6B4C")
-    blush = rgb("E28D69")
-    hair_dark = rgb("2C2224")
-    hair_light = rgb("87604B")
-    hair_rim = rgb("B08458")
-
-    def skin(x, y, z):
-        cheek = math.exp(-(((abs(x) - 0.30) / 0.13) ** 2) - ((y + 0.14) / 0.105) ** 2)
-        base = blend(skin_shadow, skin_light, 0.42 + ease(-0.39, 0.32, y) * 0.55)
-        return blend(base, blush, cheek * (1 - ease(-0.24, 0.10, z)) * 0.46)
-
-    def hair(x, y, z):
-        shine = ease(0.02, 0.53, y) * (0.55 + 0.22 * math.sin(x * 17 + z * 14))
-        return blend(hair_dark, hair_light, shine)
-
-    head = Art(head_joint)
-    head.loft(
-        [
-            (-0.39, 0, -0.015, 0.045, 0.08),
-            (-0.367, 0, -0.034, 0.171, 0.203),
-            (-0.315, 0, -0.032, 0.289, 0.289),
-            (-0.248, 0, -0.011, 0.382, 0.347),
-            (-0.144, 0, 0.004, 0.438, 0.385),
-            (-0.022, 0, 0.004, 0.462, 0.39),
-            (0.112, 0, 0.01, 0.453, 0.387),
-            (0.23, 0, 0.027, 0.416, 0.355),
-            (0.322, 0, 0.049, 0.349, 0.302),
-            (0.387, 0, 0.058, 0.263, 0.233),
-            (0.426, 0, 0.06, 0.122, 0.126),
-            (0.439, 0, 0.055, 0.017, 0.02),
-        ],
-        skin,
-        52,
-    )
-    for side in (-1, 1):
-        head.oval(
-            (side * 0.434, -0.103, 0.019),
-            (0.097, 0.125, 0.073),
-            lambda x, y, z: blend(
-                skin_shadow, skin_light, ease(-0.223, 0.012, y) * 0.8
-            ),
-            20,
-            12,
-            lean=side * 0.031,
-        )
-        head.oval(
-            (side * 0.46, -0.105, -0.038),
-            (0.041, 0.072, 0.017),
-            blush,
-            16,
-            9,
-            lean=side * 0.019,
-        )
-        for x, y, z in [
-            (0.237, -0.149, -0.349),
-            (0.277, -0.134, -0.335),
-            (0.301, -0.152, -0.32),
-        ]:
-            head.oval((side * x, y, z), (0.009, 0.008, 0.006), rgb("A5654F"), 9, 6)
-    # A continuous forehead, nose bridge and lower lip. Details remain readable at stream size.
-    head.oval((0, -0.082, -0.368), (0.072, 0.127, 0.047), skin, 20, 13)
-    head.oval((0, -0.143, -0.409), (0.091, 0.065, 0.076), skin, 24, 14)
-    for side in (-1, 1):
-        head.oval((side * 0.051, -0.165, -0.423), (0.041, 0.041, 0.042), skin, 16, 10)
-    head.tube(
-        [
-            (-0.094, -0.219, -0.358, 0.008),
-            (-0.058, -0.239, -0.367, 0.01),
-            (0.003, -0.243, -0.369, 0.012),
-            (0.072, -0.228, -0.359, 0.009),
-            (0.112, -0.204, -0.35, 0.004),
-        ],
-        rgb("703A37"),
-        8,
-    )
-    head.tube(
-        [
-            (-0.049, -0.255, -0.360, 0.005),
-            (0.011, -0.261, -0.36, 0.008),
-            (0.066, -0.249, -0.353, 0.004),
-        ],
-        blend(blush, skin_light, 0.58),
+                (-0.205, 1.368, -0.192, 0.006),
+                (-0.11, 1.333, -0.225, 0.008),
+                (0.009, 1.318, -0.239, 0.009),
+                (0.143, 1.33, -0.220, 0.006),
+            ]
+        ),
+        rgb("F8B666"),
         7,
     )
 
-    # Sculpt the hair cap as one continuous mesh with a higher front hairline.
+    # The compact pack has a curved profile, stitched sides and an original trail marker.
+    body.loft(
+        [
+            (0.771, 0, 0.29, 0.19, 0.137),
+            (0.798, 0, 0.322, 0.278, 0.17),
+            (0.854, 0, 0.335, 0.315, 0.192),
+            (0.929, 0, 0.339, 0.323, 0.2),
+            (1.064, 0, 0.341, 0.314, 0.211),
+            (1.181, 0, 0.334, 0.292, 0.189),
+            (1.27, 0, 0.313, 0.232, 0.152),
+            (1.321, 0, 0.292, 0.138, 0.119),
+            (1.332, 0, 0.286, 0.032, 0.046),
+        ],
+        lambda x, y, z: blend(river_dark, river_light, ease(0.78, 1.295, y) * 0.82),
+        32,
+    )
+    body.loft(
+        [
+            (0.843, 0, 0.505, 0.19, 0.035),
+            (0.887, 0, 0.51, 0.257, 0.067),
+            (0.958, 0, 0.505, 0.269, 0.074),
+            (1.027, 0, 0.505, 0.233, 0.073),
+            (1.057, 0, 0.509, 0.151, 0.052),
+        ],
+        lambda x, y, z: blend(river, river_light, ease(0.85, 1.06, y) * 0.58),
+        28,
+    )
+    body.tube(
+        rounded_path(
+            [
+                (-0.237, 0.965, 0.552, 0.008),
+                (-0.142, 1.002, 0.579, 0.009),
+                (0.019, 1.008, 0.581, 0.01),
+                (0.174, 0.984, 0.569, 0.009),
+                (0.237, 0.946, 0.549, 0.008),
+            ]
+        ),
+        navy,
+        8,
+    )
+    body.pad((0.163, 0.965, 0.579), (0.025, 0.059, 0.025), thread, 2)
+    body.tube(
+        rounded_path(
+            [
+                (-0.1, 1.278, 0.36, 0.023),
+                (-0.082, 1.356, 0.356, 0.025),
+                (0.018, 1.367, 0.355, 0.025),
+                (0.099, 1.272, 0.34, 0.022),
+            ]
+        ),
+        navy,
+        9,
+    )
+    for side in (-1, 1):
+        body.tube(
+            rounded_path(
+                [
+                    (side * 0.192, 0.797, 0.454, 0.009),
+                    (side * 0.262, 0.85, 0.495, 0.012),
+                    (side * 0.296, 0.941, 0.49, 0.012),
+                    (side * 0.285, 1.141, 0.452, 0.01),
+                    (side * 0.237, 1.23, 0.427, 0.01),
+                ]
+            ),
+            river_dark,
+            8,
+        )
+    body.oval((-0.066, 1.15, 0.526), (0.087, 0.071, 0.023), river_dark, 18, 10)
+    body.oval((-0.066, 1.151, 0.546), (0.078, 0.062, 0.011), sand, 18, 10)
+    body.tube(
+        [
+            (-0.117, 1.133, 0.558, 0.009),
+            (-0.083, 1.172, 0.56, 0.011),
+            (-0.064, 1.15, 0.561, 0.009),
+            (-0.047, 1.165, 0.56, 0.008),
+            (-0.017, 1.133, 0.558, 0.007),
+        ],
+        navy,
+        7,
+    )
+    for index in range(7):
+        body.pad((-0.124 + 0.036 * index, 0.891, 0.573), (0.018, 0.014, 0.005), thread)
+    body.mesh(materials)
+
+    # Face shape. Nose, cheeks and eye sockets are sculpted into one surface.
+    skull = [
+        (-0.361, 0, -0.053, 0.021, 0.034),
+        (-0.350, 0, -0.053, 0.106, 0.132),
+        (-0.332, 0, -0.052, 0.173, 0.193),
+        (-0.307, 0, -0.044, 0.227, 0.232),
+        (-0.271, 0, -0.031, 0.286, 0.265),
+        (-0.236, 0, -0.014, 0.332, 0.294),
+        (-0.19, 0, -0.001, 0.374, 0.318),
+        (-0.139, 0, 0.007, 0.402, 0.332),
+        (-0.075, 0, 0.013, 0.416, 0.342),
+        (-0.018, 0, 0.018, 0.417, 0.345),
+        (0.042, 0, 0.021, 0.415, 0.344),
+        (0.102, 0, 0.024, 0.406, 0.338),
+        (0.157, 0, 0.030, 0.388, 0.331),
+        (0.214, 0, 0.038, 0.364, 0.306),
+        (0.271, 0, 0.048, 0.337, 0.282),
+        (0.324, 0, 0.058, 0.293, 0.239),
+        (0.37, 0, 0.062, 0.235, 0.195),
+        (0.405, 0, 0.065, 0.173, 0.147),
+        (0.432, 0, 0.067, 0.088, 0.092),
+        (0.442, 0, 0.067, 0.018, 0.026),
+    ]
+
+    def cheeks(x, y):
+        nose_bridge = 0.047 * math.exp(-((x / 0.067) ** 2) - ((y + 0.018) / 0.121) ** 2)
+        nose = 0.105 * math.exp(-((x / 0.078) ** 2) - ((y + 0.102) / 0.055) ** 2)
+        nose_wing = 0.031 * math.exp(
+            -(((abs(x) - 0.048) / 0.048) ** 2) - ((y + 0.133) / 0.041) ** 2
+        )
+        cheek = 0.022 * math.exp(
+            -(((abs(x) - 0.238) / 0.112) ** 2) - ((y + 0.145) / 0.09) ** 2
+        )
+        socket = 0.019 * math.exp(
+            -(((abs(x) - 0.153) / 0.098) ** 2) - ((y - 0.021) / 0.062) ** 2
+        )
+        return nose_bridge + nose + nose_wing + cheek - socket
+
+    def deform_head(x, y, z):
+        return x, y, z - cheeks(x, y) * (1 - ease(-0.193, 0.03, z))
+
+    def face(x, y):
+        for a, b in zip(skull, skull[1:]):
+            if a[0] <= y <= b[0]:
+                t = (y - a[0]) / (b[0] - a[0])
+                width = a[3] + (b[3] - a[3]) * t
+                depth = a[4] + (b[4] - a[4]) * t
+                center = a[2] + (b[2] - a[2]) * t
+                front = center - depth * math.sqrt(max(0, 1 - (x / width) ** 2))
+                return deform_head(x, y, front)[2]
+        return -0.15
+
+    head = Art(head_joint)
+    head.loft(skull, skin, 64, deform=deform_head)
+    for side in (-1, 1):
+        head.oval(
+            (side * 0.395, -0.096, 0.023),
+            (0.076, 0.108, 0.068),
+            skin,
+            20,
+            11,
+            lean=side * 0.013,
+        )
+        head.oval(
+            (side * 0.414, -0.097, -0.034),
+            (0.039, 0.064, 0.012),
+            blush,
+            18,
+            10,
+            lean=side * 0.014,
+        )
+        head.oval(
+            (side * 0.045, -0.143, face(side * 0.045, -0.143) - 0.002),
+            (0.014, 0.006, 0.004),
+            skin_shadow,
+            10,
+            6,
+        )
+        for x, y, size in [
+            (side * 0.217, -0.132, 0.0064),
+            (side * 0.249, -0.118, 0.0057),
+            (side * 0.265, -0.139, 0.0048),
+            (side * 0.201, -0.151, 0.0045),
+        ]:
+            head.oval(
+                (x, y, face(x, y) - 0.002),
+                (size, size * 0.72, 0.003),
+                rgb("AD674F"),
+                9,
+                5,
+            )
+
+    # An asymmetric, slightly open grin, with a single subtle plane of upper teeth.
+    def mouth_point(radius, u, v):
+        x = 0.012 + u * 0.109 * radius
+        center = -0.232 + 0.019 * u + 0.029 * (u * radius) ** 2
+        y = center + v * radius * (0.012 if v > 0 else 0.03)
+        return x, y, face(x, y) - 0.0065
+
+    front_patch(head, mouth_point, rgb("63342B"), (0.003, 0.46, 0.77, 1), 38)
+
+    def teeth_point(radius, u, v):
+        x = 0.015 + u * 0.074 * radius
+        y = -0.23 + 0.021 * u + 0.013 * (u * radius) ** 2 + v * 0.007 * radius
+        return x, y, face(x, y) - 0.0082
+
+    front_patch(head, teeth_point, rgb("F7DFC1"), (0.003, 0.65, 1), 30)
+    head.tube(
+        rounded_path(
+            [
+                (-0.052, -0.264, face(-0.052, -0.264) - 0.004, 0.004),
+                (0.012, -0.271, face(0.012, -0.271) - 0.005, 0.007),
+                (0.075, -0.248, face(0.075, -0.248) - 0.004, 0.003),
+            ]
+        ),
+        blend(skin_mid, blush, 0.48),
+        7,
+    )
+
+    # Tousled curls grow out of a single swept hairline. Highlights are vertex painted.
     scalp, faces = [], []
-    sides, rows = 48, 14
+    sides, rows = 56, 15
     for row in range(rows + 1):
         for index in range(sides):
             angle = TAU * index / sides
             back = math.sin(angle)
-            low = -0.21 + 0.56 * max(0, -back) - 0.43 * max(0, back)
+            low = -0.20 + 0.59 * max(0, -back) - 0.48 * max(0, back)
             elevation = low + (math.pi / 2 - low) * row / rows
             ring = math.cos(elevation) + 0.001
+            waves = (
+                1
+                + 0.028 * math.sin(angle * 9 + 2 * elevation)
+                + 0.019 * math.sin(angle * 13 - elevation * 3)
+            )
             scalp.append(
                 (
-                    0.477 * ring * math.cos(angle) - 0.025 * row / rows,
-                    0.094 + 0.405 * math.sin(elevation),
-                    0.039 + 0.402 * ring * back,
+                    0.437 * ring * math.cos(angle) * waves - 0.029 * row / rows,
+                    0.109 + 0.374 * math.sin(elevation) * waves,
+                    0.042 + 0.383 * ring * back * waves,
                 )
             )
     faces.append(tuple(range(sides)))
     for row in range(rows):
-        for index in range(sides):
+        for i in range(sides):
             first = row * sides
-            next_index = (index + 1) % sides
+            next_i = (i + 1) % sides
             faces.append(
-                (
-                    first + index,
-                    first + sides + index,
-                    first + sides + next_index,
-                    first + next_index,
-                )
+                (first + i, first + sides + i, first + sides + next_i, first + next_i)
             )
     faces.append(tuple(reversed(range(len(scalp) - sides, len(scalp)))))
     head.surface(scalp, faces, hair)
-    for path in [
+
+    curls = [
         [
-            (0.304, 0.287, -0.011, 0.138),
-            (0.196, 0.425, -0.078, 0.146),
-            (0.017, 0.493, -0.163, 0.117),
-            (-0.19, 0.468, -0.243, 0.087),
-            (-0.33, 0.381, -0.281, 0.044),
-            (-0.394, 0.294, -0.274, 0.004),
+            (0.30, 0.292, -0.07, 0.105),
+            (0.23, 0.389, -0.14, 0.126),
+            (0.06, 0.476, -0.185, 0.11),
+            (-0.11, 0.488, -0.239, 0.082),
+            (-0.247, 0.423, -0.284, 0.06),
+            (-0.285, 0.34, -0.327, 0.029),
+            (-0.225, 0.294, -0.338, 0.003),
         ],
         [
-            (0.319, 0.269, -0.126, 0.091),
-            (0.232, 0.359, -0.265, 0.109),
-            (0.041, 0.391, -0.344, 0.102),
-            (-0.147, 0.336, -0.371, 0.067),
-            (-0.289, 0.259, -0.35, 0.005),
+            (0.18, 0.391, 0.075, 0.106),
+            (0.092, 0.47, 0.020, 0.132),
+            (-0.081, 0.511, -0.063, 0.112),
+            (-0.239, 0.466, -0.143, 0.082),
+            (-0.31, 0.398, -0.214, 0.042),
+            (-0.297, 0.327, -0.299, 0.005),
         ],
         [
-            (0.256, 0.367, 0.137, 0.123),
-            (0.06, 0.466, 0.064, 0.124),
-            (-0.156, 0.461, -0.028, 0.09),
-            (-0.33, 0.411, -0.083, 0.035),
-            (-0.407, 0.34, -0.12, 0.003),
-        ],
-    ]:
-        head.tube(path, hair, 16)
-    for path in [
-        [
-            (0.182, 0.503, -0.111, 0.009),
-            (0.062, 0.573, -0.168, 0.012),
-            (-0.095, 0.555, -0.225, 0.01),
-            (-0.239, 0.49, -0.271, 0.003),
+            (0.307, 0.238, -0.12, 0.085),
+            (0.263, 0.322, -0.23, 0.103),
+            (0.165, 0.362, -0.301, 0.083),
+            (0.058, 0.337, -0.338, 0.063),
+            (-0.001, 0.286, -0.348, 0.037),
+            (0.041, 0.24, -0.344, 0.003),
         ],
         [
-            (0.255, 0.433, -0.282, 0.007),
-            (0.111, 0.477, -0.341, 0.011),
-            (-0.043, 0.448, -0.373, 0.009),
-            (-0.182, 0.357, -0.381, 0.003),
+            (-0.235, 0.359, 0.105, 0.099),
+            (-0.287, 0.393, -0.018, 0.103),
+            (-0.368, 0.322, -0.094, 0.07),
+            (-0.405, 0.23, -0.149, 0.036),
+            (-0.384, 0.156, -0.195, 0.004),
         ],
-    ]:
-        head.tube(path, blend(hair_light, hair_rim, 0.48), 7)
+        [
+            (0.209, 0.359, 0.195, 0.102),
+            (0.131, 0.459, 0.14, 0.095),
+            (0.042, 0.519, 0.077, 0.078),
+            (-0.072, 0.556, 0.034, 0.047),
+            (-0.116, 0.563, -0.031, 0.008),
+        ],
+    ]
+    for path in curls:
+        head.tube(rounded_path(path), hair, 14)
     head.mesh(materials)
 
     for suffix, side in [("L", -1), ("R", 1)]:
-        eyebrow = Art(joint("Brow" + suffix, (side * 0.158, 0, -0.344), head_joint))
-        eyebrow.tube(
-            [
-                (-side * 0.078, 0.127, -0.033, 0.012),
-                (-side * 0.023, 0.159, -0.035, 0.019),
-                (side * 0.037, 0.172, -0.023, 0.018),
-                (side * 0.085, 0.151, 0.006, 0.006),
-            ],
-            hair_dark,
-            10,
-        )
-        eyebrow.mesh(materials)
+        cx, cy = side * 0.153, 0.021
 
-        eye = Art(joint("Eye" + suffix, (side * 0.158, -0.014, -0.342), head_joint))
-        eye.oval((0, 0, 0.004), (0.129, 0.123, 0.056), rgb("694538"), 22, 13)
-        eye.oval((0, -0.006, -0.011), (0.116, 0.108, 0.057), paper, 22, 13, 1)
-        eye.oval(
-            (-side * 0.007, -0.009, -0.063),
-            (0.066, 0.083, 0.021),
-            lambda x, y, z: blend(
-                rgb("383725"), rgb("AA8342"), ease(-0.075, 0.065, -y) * 0.85
-            ),
-            20,
-            12,
+        def eye_coords(radius, u, v, offset=0):
+            x = cx + u * radius * 0.105
+            edge = math.sqrt(max(0, 1 - u * u)) ** 0.38
+            upper = 0.074 if v > 0 else 0.052
+            y = cy + u * radius * side * 0.008 + v * radius * upper * edge
+            nx, ny = (x - cx) / 0.105, (y - cy) / 0.075
+            bulge = 0.024 * max(0, 1 - nx * nx - ny * ny)
+            return x, y, face(x, y) - 0.008 - bulge - offset
+
+        eyelid = Art(head_joint)
+
+        def lid_point(radius, u, v):
+            x, y, z = eye_coords(radius, u, v)
+            return (
+                x,
+                y,
+                z + ease(0.96, 1.29, radius) * 0.011 + (0.002 if v < 0 else -0.004),
+            )
+
+        def lid_color(x, y, z):
+            crease = ease(0.038, 0.102, y) * (0.66 + 0.18 * math.cos((x - cx) * 11))
+            return blend(skin(x, y, z), rgb("915446"), crease * 0.47)
+
+        front_patch(
+            eyelid,
+            lid_point,
+            lid_color,
+            (0.94, 1.025, 1.11, 1.23, 1.38),
+            36,
+            center=False,
+        )
+        lid_outline = []
+        for i in range(13):
+            t = math.pi * i / 12
+            x, y, z = eye_coords(1.015, math.cos(t), math.sin(t), 0.004)
+            lid_outline.append((x, y, z, 0.004 + 0.003 * math.sin(t)))
+        eyelid.tube(lid_outline, rgb("754837"), 7)
+        eyelid.mesh(materials)
+
+        eye = Art(joint("Eye" + suffix, (cx, cy, 0), head_joint))
+
+        def white_point(radius, u, v):
+            x, y, z = eye_coords(radius, u, v, 0.002)
+            return x - cx, y - cy, z
+
+        front_patch(
+            eye,
+            white_point,
+            lambda x, y, z: blend(paper, rgb("C3A69D"), ease(0.019, 0.077, y) * 0.39),
+            (0.002, 0.35, 0.66, 0.86, 1),
+            38,
             1,
         )
-        eye.oval((-side * 0.007, -0.007, -0.081), (0.045, 0.055, 0.013), ink, 18, 10, 1)
-        eye.oval((-0.024, 0.023, -0.089), (0.017, 0.019, 0.007), paper, 12, 8, 1)
-        eye.oval((0.016, -0.033, -0.089), (0.008, 0.009, 0.004), cream, 10, 7, 1)
+
+        gaze_x, gaze_y = -side * 0.007, -0.004
+
+        def iris_point(radius, u, v, offset):
+            x = gaze_x + u * radius * 0.053
+            y = gaze_y + v * radius * 0.057
+            bulge = 0.024 * max(0, 1 - (x / 0.105) ** 2 - (y / 0.075) ** 2)
+            return x, y, face(x + cx, y + cy) - 0.009 - bulge - offset
+
+        def iris_color(x, y, z):
+            r = math.hypot((x - gaze_x) / 0.053, (y - gaze_y) / 0.057)
+            if r < 0.55:
+                return ink
+            grain = math.sin(math.atan2(y - gaze_y, x - gaze_x) * 19)
+            return blend(
+                honey, river_dark, ease(0.76, 1, r) * 0.72 + (1 + grain) * 0.07
+            )
+
+        front_patch(
+            eye,
+            lambda r, u, v: iris_point(r, u, v, 0.0035),
+            iris_color,
+            (0.002, 0.27, 0.53, 0.56, 0.65, 0.79, 0.92, 1),
+            34,
+            1,
+        )
+        for u, v, r in [(-0.35, 0.45, 0.009), (0.28, -0.30, 0.004)]:
+            x, y, z = iris_point(1, u, v, 0.0065)
+            eye.oval((x, y, z), (r, r * 0.93, 0.0025), paper, 12, 6, 1)
         eye.mesh(materials)
 
-        sideburn = Art(joint("Hair" + suffix, (side * 0.388, 0.073, 0.026), head_joint))
+        brow = Art(joint("Brow" + suffix, (side * 0.156, 0, 0), head_joint))
+        points = []
+        for dx, y, r in [
+            (-0.071, 0.135, 0.007),
+            (-0.038, 0.156, 0.015),
+            (0.012, 0.17, 0.017),
+            (0.055, 0.158, 0.012),
+            (0.086, 0.136, 0.003),
+        ]:
+            x = side * (0.156 + dx)
+            points.append((side * dx, y, face(x, y) - 0.01, r))
+        brow.tube(rounded_path(points), hair_mid, 9)
+        brow.mesh(materials)
+
+        sideburn = Art(joint("Hair" + suffix, (side * 0.374, 0.083, 0.025), head_joint))
         sideburn.tube(
-            [
-                (0, 0.074, 0.020, 0.099),
-                (side * 0.034, 0.021, -0.041, 0.066),
-                (side * 0.047, -0.043, -0.056, 0.041),
-                (side * 0.039, -0.105, -0.038, 0.005),
-            ],
+            rounded_path(
+                [
+                    (0, 0.069, 0.018, 0.073),
+                    (side * 0.029, 0.014, -0.027, 0.059),
+                    (side * 0.037, -0.044, -0.049, 0.039),
+                    (side * 0.025, -0.089, -0.041, 0.004),
+                ]
+            ),
             hair_dark,
             12,
         )
         sideburn.mesh(materials)
 
-        arm_joint = joint("Arm" + suffix, (side * 0.462, 1.21, -0.025), body_joint)
+        arm_joint = joint("Arm" + suffix, (side * 0.372, 1.218, -0.018), body_joint)
         arm = Art(arm_joint)
-        arm.oval(
-            (side * 0.045, -0.104, 0.0),
-            (0.164, 0.174, 0.154),
-            lambda x, y, z: blend(deep_teal, teal, ease(-0.22, 0.033, y)),
-            20,
-            13,
-            lean=side * -0.038,
-        )
-        arm.oval((side * 0.106, -0.068, -0.011), (0.112, 0.11, 0.118), slate, 18, 11)
-        arm.tube(
+        arm.loft(
             [
-                (side * 0.129, -0.021, -0.101, 0.009),
-                (side * 0.157, -0.046, -0.06, 0.011),
-                (side * 0.174, -0.081, -0.008, 0.009),
+                (-0.259, side * 0.062, 0, 0.080, 0.087),
+                (-0.216, side * 0.059, 0, 0.096, 0.096),
+                (-0.174, side * 0.056, 0.002, 0.102, 0.104),
+                (-0.122, side * 0.052, 0.004, 0.108, 0.115),
+                (-0.063, side * 0.036, 0.009, 0.118, 0.12),
+                (-0.01, side * 0.015, 0.012, 0.114, 0.112),
+                (0.038, -side * 0.003, 0.01, 0.087, 0.092),
+                (0.064, -side * 0.016, 0.01, 0.037, 0.046),
             ],
-            gold,
+            lambda x, y, z: cloth(x + side * 0.32, y + 1.22, z),
+            24,
+            deform=lambda x, y, z: (
+                x + 0.006 * math.sin(y * 61),
+                y,
+                z + 0.008 * math.sin(y * 44 + 23 * x),
+            ),
         )
         arm.mesh(materials)
 
-        elbow_joint = joint("Elbow" + suffix, (side * 0.06, -0.218, 0), arm_joint)
-        elbow = Art(elbow_joint)
-        elbow.oval((0, -0.053, -0.002), (0.122, 0.111, 0.112), deep_teal, 20, 11)
-        elbow.pad((0, -0.115, -0.004), (0.231, 0.081, 0.218), leather)
-        elbow.oval(
-            (side * 0.015, -0.173, -0.02),
-            (0.123, 0.103, 0.113),
-            lambda x, y, z: blend(leather, ink, ease(-0.267, -0.115, y)),
-            20,
-            12,
-        )
-        elbow.oval(
-            (-side * 0.065, -0.155, -0.071), (0.062, 0.056, 0.061), leather, 14, 10
-        )
-        elbow.pad((side * 0.065, -0.136, -0.094), (0.076, 0.083, 0.037), brass, 2)
-        elbow.mesh(materials)
-
-        hip_joint = joint("Leg" + suffix, (side * 0.252, 0.65, 0.035), root)
-        thigh = Art(hip_joint)
-        thigh.oval((0, -0.128, 0.014), (0.171, 0.206, 0.158), slate, 20, 12)
-        thigh.pad((side * 0.127, -0.128, 0.034), (0.083, 0.177, 0.17), deep_teal)
-        thigh.mesh(materials)
-
-        knee_joint = joint("Knee" + suffix, (0, -0.31, 0), hip_joint)
-        shin = Art(knee_joint)
-        shin.oval((0, -0.124, 0.011), (0.127, 0.169, 0.134), ink, 20, 12)
-        shin.pad((0, -0.031, -0.098), (0.19, 0.137, 0.076), teal)
-        shin.pad((0, -0.033, -0.138), (0.103, 0.064, 0.024), brass, 2)
-        shin.mesh(materials)
-
-        boot = Art(joint("Boot" + suffix, (0, -0.31, 0), knee_joint))
-        boot.pad((0, -0.011, -0.076), (0.319, 0.073, 0.447), ink)
-        boot.loft(
+        elbow_joint = joint("Elbow" + suffix, (side * 0.062, -0.214, 0), arm_joint)
+        forearm = Art(elbow_joint)
+        forearm.loft(
             [
-                (0.009, 0, -0.073, 0.146, 0.206),
-                (0.034, 0, -0.087, 0.155, 0.221),
-                (0.073, 0, -0.082, 0.147, 0.207),
-                (0.13, 0, -0.043, 0.122, 0.174),
-                (0.195, 0, 0.003, 0.104, 0.118),
-                (0.225, 0, 0.008, 0.096, 0.099),
+                (-0.156, 0, -0.012, 0.068, 0.075),
+                (-0.135, 0, -0.008, 0.074, 0.081),
+                (-0.109, 0, -0.003, 0.082, 0.09),
+                (-0.088, 0, 0.004, 0.091, 0.095),
+                (-0.057, 0, 0.007, 0.085, 0.088),
+                (-0.019, 0, 0.008, 0.091, 0.093),
+                (0.024, 0, 0.003, 0.089, 0.091),
+                (0.056, 0, 0, 0.061, 0.059),
             ],
-            lambda x, y, z: blend(leather, slate, ease(-0.2, 0.06, z)),
+            lambda x, y, z: blend(
+                sand_fold, sand, 0.58 + 0.14 * math.cos(y * 65 + 14 * x)
+            ),
+            22,
+        )
+        forearm.loft(
+            [
+                (-0.191, 0, -0.016, 0.064, 0.073),
+                (-0.179, 0, -0.013, 0.074, 0.08),
+                (-0.147, 0, -0.008, 0.078, 0.084),
+                (-0.135, 0, -0.008, 0.078, 0.08),
+            ],
+            lambda x, y, z: blend(sand_fold, sand, 0.52 + 0.12 * math.sin(x * 95)),
+            22,
+        )
+        forearm.loft(
+            [
+                (-0.281, side * 0.008, -0.024, 0.018, 0.035),
+                (-0.271, side * 0.009, -0.026, 0.053, 0.057),
+                (-0.248, side * 0.009, -0.028, 0.076, 0.061),
+                (-0.214, side * 0.005, -0.022, 0.077, 0.061),
+                (-0.187, 0, -0.006, 0.061, 0.051),
+                (-0.17, 0, 0, 0.054, 0.043),
+            ],
+            lambda x, y, z: blend(
+                skin_shadow, skin_light, ease(-0.287, -0.163, y) * 0.82
+            ),
+            22,
+        )
+        forearm.oval(
+            (-side * 0.045, -0.221, -0.057), (0.035, 0.043, 0.037), skin_mid, 16, 9
+        )
+        for finger in range(3):
+            x = side * (-0.022 + 0.025 * finger)
+            forearm.oval((x, -0.267, -0.049), (0.012, 0.016, 0.021), skin_mid, 12, 7)
+        forearm.mesh(materials)
+
+        hip = joint("Leg" + suffix, (side * 0.208, 0.65, 0.019), root)
+        thigh = Art(hip)
+        thigh.loft(
+            [
+                (-0.335, 0, 0, 0.086, 0.091),
+                (-0.282, 0, -0.002, 0.109, 0.113),
+                (-0.221, 0, -0.005, 0.112, 0.116),
+                (-0.149, 0, -0.004, 0.128, 0.133),
+                (-0.070, -side * 0.01, 0, 0.138, 0.142),
+                (0, -side * 0.015, 0.003, 0.132, 0.146),
+                (0.061, -side * 0.021, 0.005, 0.101, 0.108),
+            ],
+            lambda x, y, z: blend(
+                navy, river_dark, 0.65 + 0.07 * math.sin(y * 30 + 19 * z)
+            ),
             24,
         )
-        boot.pad((0, 0.058, -0.218), (0.245, 0.105, 0.146), brass)
-        for z in (-0.065, 0.014):
-            boot.tube(
-                [
-                    (-0.081, 0.141, z, 0.012),
-                    (0, 0.166, z - 0.013, 0.014),
-                    (0.082, 0.142, z, 0.012),
-                ],
-                gold,
-            )
-        for z in (-0.205, -0.099, 0.015, 0.078):
-            boot.pad((0, -0.038, z), (0.253, 0.033, 0.041), deep_teal)
-        boot.mesh(materials)
+        thigh.mesh(materials)
 
-    scarf = Art(joint("Scarf", (0.18, 1.434, 0.266), body_joint))
-    scarf.oval((0.01, 0, 0.068), (0.119, 0.084, 0.10), orange, 18, 10)
-    scarf.tube(
-        [
-            (0.022, -0.008, 0.105, 0.075),
-            (0.11, -0.04, 0.233, 0.070),
-            (0.232, -0.035, 0.332, 0.060),
-            (0.314, 0.02, 0.37, 0.042),
-            (0.355, 0.066, 0.38, 0.006),
-        ],
-        lambda x, y, z: blend(burnt, saffron, ease(0.05, 0.37, z) * 0.8),
-        14,
+        knee = joint("Knee" + suffix, (0, -0.31, 0), hip)
+        shin = Art(knee)
+        shin.loft(
+            [
+                (-0.295, 0, 0.003, 0.071, 0.081),
+                (-0.253, 0, 0.009, 0.086, 0.087),
+                (-0.205, 0, 0.016, 0.079, 0.087),
+                (-0.148, 0, 0.012, 0.091, 0.093),
+                (-0.084, 0, 0.003, 0.098, 0.109),
+                (-0.044, 0, -0.002, 0.106, 0.103),
+                (0.007, 0, -0.003, 0.104, 0.106),
+                (0.051, 0, 0, 0.081, 0.085),
+            ],
+            lambda x, y, z: blend(navy, river, 0.24 + 0.12 * math.cos(y * 48 + 13 * x)),
+            24,
+        )
+        shin.tube(
+            rounded_path(
+                [
+                    (side * 0.085, -0.258, 0.018, 0.004),
+                    (side * 0.08, -0.191, 0.016, 0.005),
+                    (side * 0.097, -0.088, 0.028, 0.004),
+                    (side * 0.103, -0.022, 0.027, 0.003),
+                ]
+            ),
+            river_dark,
+            7,
+        )
+        shin.mesh(materials)
+
+        shoe = Art(joint("Boot" + suffix, (0, -0.31, 0), knee))
+        profile = [
+            (-0.041, 0, -0.066, 0.101, 0.144),
+            (-0.031, 0, -0.073, 0.129, 0.165),
+            (-0.006, 0, -0.073, 0.138, 0.174),
+            (0.014, 0, -0.071, 0.137, 0.171),
+            (0.034, 0, -0.065, 0.131, 0.167),
+            (0.075, 0, -0.06, 0.120, 0.155),
+            (0.115, 0, -0.022, 0.101, 0.126),
+            (0.151, 0, 0.016, 0.086, 0.105),
+            (0.169, 0, 0.019, 0.083, 0.092),
+        ]
+
+        def shoe_color(x, y, z):
+            if y < 0:
+                return navy
+            if y < 0.034:
+                return fleece
+            return blend(river_dark, river, ease(-0.18, 0.036, z) * 0.8)
+
+        shoe.loft(profile, shoe_color, 28)
+        for z, y in [(-0.129, 0.081), (-0.083, 0.112), (-0.034, 0.137)]:
+            shoe.tube(
+                [
+                    (-0.063, y - 0.008, z, 0.007),
+                    (0, y, z - 0.01, 0.009),
+                    (0.063, y - 0.008, z, 0.007),
+                ],
+                thread,
+                7,
+            )
+        shoe.pad((0, 0.093, 0.113), (0.060, 0.069, 0.019), rust)
+        shoe.mesh(materials)
+
+    scarf = Art(joint("Scarf", (0.149, 1.414, 0.203), body_joint))
+    scarf.oval((0.014, 0.004, 0.033), (0.074, 0.056, 0.062), ember, 16, 9)
+    ribbon = [
+        (0.024, 0.002, 0.058, 0.049),
+        (0.072, 0.016, 0.118, 0.057),
+        (0.129, 0.031, 0.198, 0.061),
+        (0.191, 0.033, 0.282, 0.061),
+        (0.259, 0.008, 0.36, 0.049),
+        (0.318, -0.011, 0.404, 0.028),
+        (0.349, -0.019, 0.415, 0.004),
+    ]
+    # A thin folded ribbon with alternating highlights instead of a round tail shape.
+    points = []
+    path = rounded_path(ribbon)
+    for x, y, z, w in path:
+        curl = math.sin(12 * z) * w * 0.55
+        points.extend(
+            [
+                (x - w * 0.64, y + curl, z + w * 0.44),
+                (x, y + 0.014, z),
+                (x + w * 0.64, y - curl, z - w * 0.44),
+                (x, y - 0.009, z),
+            ]
+        )
+    faces = []
+    for i in range(len(path) - 1):
+        for j in range(4):
+            next_j = (j + 1) % 4
+            faces.append(
+                (i * 4 + j, i * 4 + next_j, (i + 1) * 4 + next_j, (i + 1) * 4 + j)
+            )
+    faces.extend([(3, 2, 1, 0), tuple(range(len(points) - 4, len(points)))])
+    scarf.surface(
+        points,
+        faces,
+        lambda x, y, z: blend(rust, ember, 0.48 + math.sin(z * 14) * 0.31),
     )
     scarf.mesh(materials)
     return root
@@ -636,7 +1020,8 @@ def character():
 def portrait_scene(back=False):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 24
+    scene.cycles.samples = 32
+    scene.cycles.adaptive_threshold = 0.085
     scene.cycles.use_denoising = False
     scene.render.resolution_x = 864
     scene.render.resolution_y = 1080
@@ -647,6 +1032,14 @@ def portrait_scene(back=False):
     ground = material("Studio backdrop", rgb("23383D"), 0.88)
     bpy.ops.mesh.primitive_plane_add(size=200)
     bpy.context.object.data.materials.append(ground)
+
+    bpy.data.objects["Body"].rotation_euler.y = 0.044
+    bpy.data.objects["Head"].rotation_euler.y = -0.072
+    bpy.data.objects["Head"].rotation_euler.z = 0.10
+    bpy.data.objects["ArmL"].rotation_euler.y = -0.18
+    bpy.data.objects["ElbowL"].rotation_euler.x = -0.49
+    bpy.data.objects["ArmR"].rotation_euler.x = -0.13
+    bpy.data.objects["ElbowR"].rotation_euler.x = -0.31
 
     def aim(obj, target):
         obj.rotation_euler = (
@@ -666,10 +1059,10 @@ def portrait_scene(back=False):
         light.data.color = color
         light.data.size = size
         aim(light, (0, 0, 1.15))
-    bpy.ops.object.camera_add(location=(3.5, -4.8 if back else 7, 2.94))
+    bpy.ops.object.camera_add(location=(2.7, -5.5 if back else 7, 2.81))
     scene.camera = bpy.context.object
     scene.camera.data.type = "ORTHO"
-    scene.camera.data.ortho_scale = 3.20
+    scene.camera.data.ortho_scale = 2.92
     aim(scene.camera, (0, 0, 1.23))
     return scene
 

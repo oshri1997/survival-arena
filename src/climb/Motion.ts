@@ -31,7 +31,14 @@ export class CourierMotion {
     rig.legs.forEach((leg, index) => {
       leg.position.y = this.rig.legs[index].position.y;
     });
-    for (const part of ['eyes', 'ears', 'arms', 'elbows', 'legs', 'knees', 'boots'] as const)
+    // The fox's eyes have a permanent splay. Johnny's lids are painted onto his face.
+    rig.eyes.forEach((eye, index) => {
+      eye.scale.y = this.rig.eyes[index].scale.y;
+    });
+    rig.ears.forEach((hair, index) => {
+      hair.rotation.x = this.rig.ears[index].rotation.x;
+    });
+    for (const part of ['arms', 'elbows', 'legs', 'knees', 'boots'] as const)
       this.rig[part].forEach((joint, index) => copy(joint, rig[part][index]));
     this.rig = rig;
   }

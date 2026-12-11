@@ -67,3 +67,17 @@ test('Juno faces the camera with his whole rig and turns uphill when the opening
   for (const joint of [rig.body, rig.head, ...rig.boots]) expect(front(joint).z).toBeLessThan(-0.9);
   for (const boot of rig.boots) expect(front(boot).y).toBeGreaterThan(0.25);
 });
+
+test('loading Johnny preserves the authored eyelid orientation while carrying over the blink', () => {
+  const fallback = makeCourier();
+  const incoming = makeCourier();
+  const motion = new CourierMotion(fallback);
+  fallback.eyes[0].rotation.y = 0.37;
+  fallback.eyes[0].scale.y = 0.55;
+  incoming.eyes[0].rotation.set(0, 0, 0);
+
+  motion.replaceRig(incoming);
+
+  expect(incoming.eyes[0].rotation.y).toBe(0);
+  expect(incoming.eyes[0].scale.y).toBe(0.55);
+});
