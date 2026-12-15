@@ -8,6 +8,7 @@ from pathlib import Path
 
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 TAU = math.tau
 
@@ -229,13 +230,61 @@ def rounded_path(path):
     return [*points, path[-1]]
 
 
+def bake_contact_shading():
+    """Trace a cosine-weighted hemisphere per vertex, once at export."""
+    bpy.context.view_layer.update()
+    meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+    points, faces = [], []
+    for obj in meshes:
+        offset = len(points)
+        points.extend(obj.matrix_world @ v.co for v in obj.data.vertices)
+        faces.extend(tuple(offset + i for i in f.vertices) for f in obj.data.polygons)
+    tree = BVHTree.FromPolygons(points, faces)
+    rays = []
+    for index in range(32):
+        radius = math.sqrt((index + 0.5) / 32)
+        angle = index * 2.399963
+        rays.append(
+            Vector(
+                (
+                    radius * math.cos(angle),
+                    radius * math.sin(angle),
+                    math.sqrt(1 - radius * radius),
+                )
+            )
+        )
+    for obj in meshes:
+        if obj.name.startswith("Eye"):
+            continue
+        colors = obj.data.color_attributes["Color"].data
+        for vertex, paint in zip(obj.data.vertices, colors):
+            normal = obj.matrix_world.to_3x3() @ vertex.normal
+            if normal.length_squared < 0.5:
+                continue
+            start = obj.matrix_world @ vertex.co + normal * 0.004
+            rotate = normal.to_track_quat("Z", "Y")
+            occlusion = 0
+            for ray in rays:
+                distance = tree.ray_cast(start, rotate @ ray, 0.14)[3]
+                if distance is not None:
+                    occlusion += 1 - distance / 0.14
+            shadow = min(0.58, occlusion / len(rays))
+            red, green, blue, alpha = paint.color
+            paint.color = (
+                red * (1 - shadow),
+                green * (1 - shadow),
+                blue * (1 - shadow * 0.78),
+                alpha,
+            )
+
+
 def character():
-    sand = rgb("E8C99D")
-    sand_fold = rgb("B99264")
-    fleece = rgb("F5DFC1")
-    river = rgb("347CA4")
-    river_light = rgb("58AEC7")
-    river_dark = rgb("214960")
+    sand = rgb("FFAA29")
+    sand_fold = rgb("C65C17")
+    fleece = rgb("FFCA44")
+    river = rgb("156BB0")
+    river_light = rgb("31C8EE")
+    river_dark = rgb("193B65")
     navy = rgb("26384A")
     thread = rgb("CCDAE0")
     skin_light = rgb("FFC891")
@@ -246,8 +295,8 @@ def character():
     hair_mid = rgb("674032")
     hair_light = rgb("A27248")
     honey = rgb("A47541")
-    rust = rgb("D94E27")
-    ember = rgb("FD8840")
+    rust = rgb("D51932")
+    ember = rgb("FF5537")
 
     materials = [
         material("Painted sculpt and woven fabrics", (1, 1, 1), 0.82, vertex=True),
@@ -506,6 +555,29 @@ def character():
     )
     for index in range(7):
         body.pad((-0.124 + 0.036 * index, 0.891, 0.573), (0.018, 0.014, 0.005), thread)
+    # Rolled sleeping mat, two leather cinches and brass buckles.
+    for side in [-1, 1]:
+        body.oval((side * 0.29, 1.085, 0.375), (0.055, 0.119, 0.069), river, 16, 10)
+        body.pad((side * 0.294, 1.127, 0.415), (0.061, 0.045, 0.026), thread)
+    mat_color = rgb("F28735")
+    leather = rgb("7D3628")
+    body.tube(
+        [
+            (-0.31, 0.835, 0.531, 0.048),
+            (-0.29, 0.835, 0.531, 0.073),
+            (0.29, 0.835, 0.531, 0.073),
+            (0.31, 0.835, 0.531, 0.048),
+        ],
+        mat_color,
+        18,
+    )
+    for side in [-1, 1]:
+        body.tube(
+            [(side * 0.151, 0.835, 0.531, 0.077), (side * 0.195, 0.835, 0.531, 0.077)],
+            leather,
+            16,
+        )
+        body.pad((side * 0.174, 0.838, 0.608), (0.052, 0.042, 0.012), sand, 2)
     body.mesh(materials)
 
     # Face shape. Nose, cheeks and eye sockets are sculpted into one surface.
@@ -544,7 +616,7 @@ def character():
 
     def cheeks(x, y):
         nose_bridge = 0.049 * math.exp(-((x / 0.067) ** 2) - ((y + 0.018) / 0.121) ** 2)
-        nose = 0.103 * math.exp(-((x / 0.083) ** 2) - ((y + 0.096) / 0.069) ** 2)
+        nose = 0.077 * math.exp(-((x / 0.083) ** 2) - ((y + 0.096) / 0.069) ** 2)
         nose_wing = 0.031 * math.exp(
             -(((abs(x) - 0.048) / 0.048) ** 2) - ((y + 0.133) / 0.041) ** 2
         )
@@ -764,12 +836,82 @@ def character():
     ]
     for path in curls:
         head.tube(rounded_path(path), hair, 14)
+    # Swept locks break up the silhouette seen from the chase camera.
+    for i in range(9):
+        angle = (i - 4) * 0.326
+        path = []
+        for t, radius in [
+            (0, 0.052),
+            (0.28, 0.094),
+            (0.58, 0.087),
+            (0.86, 0.048),
+            (1, 0.004),
+        ]:
+            theta = (
+                angle + 0.51 * (1 - t) ** 2 - 0.18 * t + 0.075 * math.sin(i * 2 + t * 4)
+            )
+            y = 0.399 - (0.51 + 0.057 * math.cos(4 * i) - 0.11 * abs(angle)) * t
+            ring = math.sqrt(max(0, 1 - ((y - 0.109) / 0.374) ** 2))
+            path.append(
+                (
+                    0.376 * ring * math.sin(theta),
+                    y,
+                    0.045 + 0.322 * ring * math.cos(theta),
+                    radius,
+                )
+            )
+        head.tube(rounded_path(path), hair, 12)
+
+    # Copper flight goggles rest above the brows, with a woven strap around the hair.
+    def strap_shape(x, y, z):
+        return x, y - 0.25 * z, z
+
+    head.loft(
+        [
+            (0.126, 0, 0.018, 0.436, 0.443),
+            (0.135, 0, 0.018, 0.457, 0.455),
+            (0.149, 0, 0.018, 0.461, 0.459),
+            (0.20, 0, 0.018, 0.463, 0.459),
+            (0.214, 0, 0.018, 0.457, 0.453),
+            (0.219, 0, 0.018, 0.439, 0.443),
+        ],
+        lambda x, y, z: river_dark if 0.144 < y + 0.25 * z < 0.210 else navy,
+        56,
+        deform=strap_shape,
+    )
+    head.pad((0, 0.07, 0.48), (0.16, 0.105, 0.029), sand, 2)
+    head.pad((0, 0.07, 0.501), (0.124, 0.064, 0.016), navy)
+    head.pad((0, 0.07, 0.512), (0.022, 0.072, 0.013), mat_color, 2)
+    head.pad((0, 0.336, -0.401), (0.161, 0.054, 0.055), leather)
+
+    def lens(x, y, z):
+        sky = blend(rgb("13345A"), rgb("40DEF6"), ease(0.321, 0.463, y))
+        return blend(sky, rgb("0DAAC3"), 1 - ease(0.192, 0.32, y))
+
+    for side in (-1, 1):
+        cx = side * 0.184
+        head.oval((cx, 0.35, -0.355), (0.159, 0.143, 0.098), navy, 32, 16)
+        head.oval((cx, 0.35, -0.397), (0.15, 0.134, 0.081), mat_color, 32, 16, 2)
+        head.oval((cx, 0.35, -0.427), (0.132, 0.116, 0.068), navy, 32, 16)
+        head.oval((cx, 0.35, -0.446), (0.119, 0.104, 0.065), lens, 32, 16, 1)
+        head.oval(
+            (cx - 0.044, 0.392, -0.501),
+            (0.012, 0.032, 0.005),
+            paper,
+            12,
+            8,
+            1,
+            lean=0.015,
+        )
+        head.oval((cx - 0.01, 0.421, -0.495), (0.009, 0.010, 0.005), paper, 12, 8, 1)
+        head.pad((side * 0.361, 0.297, -0.302), (0.093, 0.087, 0.058), leather)
+        head.oval((side * 0.368, 0.297, -0.332), (0.021, 0.022, 0.012), sand, 12, 7, 2)
     head.mesh(materials)
 
     def sculpt_eye(suffix, side):
         cx, cy = side * 0.155, 0.026
         eye_width = 0.099
-        iris_x, iris_y = 0.046, 0.043
+        iris_x, iris_y = 0.050, 0.043
         gaze_x, gaze_y = 0.003, 0.003
 
         def eye_edge(u, v):
@@ -836,7 +978,7 @@ def character():
         def eye_color(x, y, z):
             qx, qy = (x - gaze_x) / iris_x, (y - gaze_y) / iris_y
             iris = math.hypot(qx, qy)
-            pupil = 1 - ease(0.44, 0.52, iris)
+            pupil = 1 - ease(0.55, 0.66, iris)
             fibers = 0.5 + 0.5 * math.sin(math.atan2(qy, qx) * 27 + 0.5 * iris)
             pigment = blend(honey, rgb("916B3C"), fibers * 0.35)
             pigment = blend(pigment, rgb("483D31"), ease(0.73, 0.99, iris) * 0.86)
@@ -926,6 +1068,14 @@ def character():
                 y,
                 z + 0.008 * math.sin(y * 44 + 23 * x),
             ),
+        )
+        arm.loft(
+            [
+                (-0.176, side * 0.056, 0.002, 0.108, 0.111),
+                (-0.146, side * 0.054, 0.003, 0.111, 0.115),
+            ],
+            paper,
+            24,
         )
         arm.mesh(materials)
 
@@ -1045,10 +1195,14 @@ def character():
             if y < 0:
                 return navy
             if y < 0.034:
-                return fleece
-            return blend(river_dark, river, ease(-0.18, 0.036, z) * 0.8)
+                return paper
+            return blend(rust, ember, ease(-0.18, 0.036, z) * 0.8)
 
         shoe.loft(profile, shoe_color, 28)
+        shoe.oval((0, 0.061, -0.202), (0.094, 0.045, 0.052), navy, 20, 9)
+        shoe.loft(
+            [(0.141, 0, 0.014, 0.096, 0.113), (0.169, 0, 0.014, 0.092, 0.107)], navy, 24
+        )
         for z, y in [(-0.129, 0.081), (-0.083, 0.112), (-0.034, 0.137)]:
             shoe.tube(
                 [
@@ -1059,7 +1213,7 @@ def character():
                 thread,
                 7,
             )
-        shoe.pad((0, 0.093, 0.113), (0.060, 0.069, 0.019), rust)
+        shoe.pad((0, 0.093, 0.113), (0.073, 0.080, 0.021), paper)
         shoe.mesh(materials)
 
     scarf = Art(joint("Scarf", (0.149, 1.414, 0.203), body_joint))
@@ -1069,9 +1223,9 @@ def character():
         (0.072, 0.016, 0.118, 0.057),
         (0.129, 0.031, 0.198, 0.061),
         (0.191, 0.033, 0.282, 0.061),
-        (0.259, 0.008, 0.36, 0.049),
-        (0.318, -0.011, 0.404, 0.028),
-        (0.349, -0.019, 0.415, 0.004),
+        (0.259, 0.008, 0.36, 0.079),
+        (0.373, -0.086, 0.463, 0.070),
+        (0.447, -0.049, 0.551, 0.039),
     ]
     # A thin folded ribbon with alternating highlights instead of a round tail shape.
     points = []
@@ -1173,6 +1327,7 @@ def main():
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     character()
+    bake_contact_shading()
     bpy.ops.export_scene.gltf(filepath=str(args.glb.resolve()), export_format="GLB")
     if args.blend or args.render:
         scene = portrait_scene(args.view)

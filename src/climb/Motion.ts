@@ -79,7 +79,7 @@ export class CourierMotion {
     const bank = MathUtils.clamp(side * 0.065, -0.33, 0.33);
     const turn = Math.atan2(side * 0.78, Math.max(3.9, speed));
     const facingCrowd = run.elapsed === 0 || run.result === 'win';
-    const heading = facingCrowd ? Math.PI : -turn;
+    const heading = facingCrowd ? Math.PI + 0.17 + 0.05 * Math.sin(time * 1.5) : -turn;
 
     // Turn the entire rig so the head, hips and feet share the same heading.
     root.rotation.y =
@@ -121,11 +121,11 @@ export class CourierMotion {
     head.rotation.x = -body.rotation.x * 0.56 + Math.sin(this.stride * 2) * 0.024 * pace;
     head.rotation.y = MathUtils.damp(
       head.rotation.y,
-      facingCrowd ? Math.sin(time * 1.5) * 0.04 : -turn * 0.28 - body.rotation.y * 0.5,
+      facingCrowd ? -0.12 + Math.sin(time * 1.3) * 0.085 : -turn * 0.28 - body.rotation.y * 0.5,
       10,
       dt,
     );
-    head.rotation.z = -body.rotation.z * 0.48;
+    head.rotation.z = -body.rotation.z * 0.48 + (facingCrowd ? Math.sin(time * 1.7) * 0.053 : 0);
     const blink = Math.min(1, ((time + 0.8) % 4.3) / 0.19);
     for (const eye of eyes) eye.scale.y = 1 - 0.94 * Math.sin(blink * Math.PI);
     brows?.forEach((brow, index) => {
@@ -134,6 +134,10 @@ export class CourierMotion {
       brow.rotation.z = MathUtils.damp(brow.rotation.z, -bank * 0.24, 15, dt);
     });
 
+    const greeting = (time + 0.3) % 7;
+    const wave = facingCrowd
+      ? MathUtils.smoothstep(greeting, 0, 0.7) * (1 - MathUtils.smoothstep(greeting, 2.1, 2.7))
+      : 0;
     for (const [index, limb] of legs.entries()) {
       const phase = ((this.stride + index * Math.PI) % CYCLE) / CYCLE;
       const swing = Math.max(0, (phase - STANCE) / (1 - STANCE));
@@ -170,8 +174,20 @@ export class CourierMotion {
         20,
         dt,
       );
-      arms[index].rotation.z =
-        (index ? 1 : -1) * (0.15 + airborneTuck * 0.51 + Math.abs(bank) * 0.36);
+      const reachOut = index === 1 ? wave : 0;
+      const liftArm = 0.15 + airborneTuck * 0.51 + Math.abs(bank) * 0.36;
+      arms[index].rotation.z = MathUtils.damp(
+        arms[index].rotation.z,
+        (index ? 1 : -1) * (liftArm + reachOut * 1.86),
+        16,
+        dt,
+      );
+      elbows[index].rotation.z = MathUtils.damp(
+        elbows[index].rotation.z,
+        reachOut * (0.36 + 0.45 * Math.sin(time * 10)),
+        18,
+        dt,
+      );
       elbows[index].rotation.x = MathUtils.damp(
         elbows[index].rotation.x,
         -0.46 + swingArm * 0.25 - airborneTuck * 0.34,

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { alpineSky } from './AlpineSky';
 import { ground, incline, makeCanyon } from './Canyon';
 import { makeCourier, makeProps } from './Models';
 import { disposeCourier, loadCourier } from './CourierAsset';
@@ -6,8 +7,8 @@ import { CourierMotion } from './Motion';
 import { mixPose } from './LiveMotion';
 import { DROP_SPECS, SUMMIT, type FallingProp, type Impact, type RunFrame } from './Run';
 
-const ring = new T.RingGeometry(0.81, 1, 40);
-const markerFill = new T.CircleGeometry(0.82, 40);
+const ring = new T.RingGeometry(0.76, 1, 80);
+const markerFill = new T.CircleGeometry(0.89, 64);
 const dot = new T.IcosahedronGeometry(1, 0);
 const particleCount = 112;
 const look = new T.Vector3();
@@ -17,6 +18,8 @@ const aim = new T.Vector3();
 interface PropView {
   mesh: T.Group;
   marker: T.Group;
+  warning: T.Mesh<T.RingGeometry, T.ShaderMaterial>;
+  footprint: T.Mesh<T.CircleGeometry, T.MeshBasicMaterial>;
   label?: HTMLElement;
   flame?: T.Group;
   wheels: T.Object3D[];
@@ -36,6 +39,7 @@ interface Spark {
 export class ClimbView {
   readonly canvas: HTMLCanvasElement;
   private readonly scene = new T.Scene();
+  private readonly sky = alpineSky(this.scene);
   private readonly camera = new T.PerspectiveCamera(46, 1, 0.08, 230);
   private readonly renderer: T.WebGLRenderer;
   private readonly course: ReturnType<typeof makeCanyon>;
@@ -62,7 +66,7 @@ export class ClimbView {
   };
   private readonly particles: Spark[] = [];
   private readonly particleTransform = new T.Object3D();
-  private readonly wind: T.Points;
+  private readonly wind: T.Points<T.BufferGeometry, T.ShaderMaterial>;
   private readonly windPositions = new Float32Array(116 * 3);
   private readonly palette = new T.Color();
   private readonly observer: ResizeObserver;
@@ -80,11 +84,11 @@ export class ClimbView {
     private readonly labels: HTMLElement,
   ) {
     this.renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-    this.renderer.toneMapping = T.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+
+    this.renderer.toneMapping = T.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.07;
     const compact = matchMedia('(pointer: coarse)').matches;
-    this.renderer.shadowMap.enabled = !compact;
+    this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.canvas = this.renderer.domElement;
     this.canvas.setAttribute('aria-label', '3D summit obstacle course');
@@ -113,24 +117,24 @@ export class ClimbView {
         console.warn('Johnny model could not be loaded:', error);
       });
     this.propModels = makeProps();
-    this.scene.add(new T.HemisphereLight(0xffe7cf, 0x7695b3, 1.7));
-    this.lights = new T.DirectionalLight(0xffcf92, 3.35);
-    this.lights.castShadow = !compact;
-    this.lights.shadow.mapSize.set(1536, 1536);
-    this.lights.shadow.bias = -0.00036;
+    this.scene.add(new T.HemisphereLight(0xe7f2ff, 0xb3b8ff, 1.52));
+    this.lights = new T.DirectionalLight(0xffcf8c, 4.6);
+    this.lights.castShadow = true;
+    this.lights.shadow.mapSize.setScalar(compact ? 512 : 1024);
+    this.lights.shadow.bias = -0.00045;
     this.lights.shadow.normalBias = 0.033;
     Object.assign(this.lights.shadow.camera, {
-      left: -17,
-      right: 17,
-      top: 24,
-      bottom: -22,
+      left: -10,
+      right: 10,
+      top: 13,
+      bottom: -13,
       near: 1,
       far: 66,
     });
     this.lights.shadow.camera.updateProjectionMatrix();
     this.scene.add(this.lights, this.lights.target);
-    const fill = new T.DirectionalLight(0x88cdff, 1.05);
-    fill.position.set(12, 15, 9);
+    const fill = new T.DirectionalLight(0xfff3e4, 1.75);
+    fill.position.set(7, 4, 12);
     this.scene.add(fill);
 
     const blot = document.createElement('canvas');
@@ -176,19 +180,37 @@ export class ClimbView {
     this.scene.add(this.sparks);
     const windGeometry = new T.BufferGeometry();
     for (let i = 0; i < this.windPositions.length; i += 3) {
-      this.windPositions[i] = (Math.random() - 0.5) * 76;
-      this.windPositions[i + 1] = Math.random() * 27 - 7;
-      this.windPositions[i + 2] = Math.random() * 100 - 88;
+      this.windPositions[i] = (Math.random() - 0.5) * 23;
+      this.windPositions[i + 1] = Math.random() * 12;
+      this.windPositions[i + 2] = Math.random() * 36;
     }
     windGeometry.setAttribute('position', new T.BufferAttribute(this.windPositions, 3));
     this.wind = new T.Points(
       windGeometry,
-      new T.PointsMaterial({
-        color: 0xf7cfa3,
-        size: 0.095,
+      new T.ShaderMaterial({
+        uniforms: { time: { value: 0 }, distance: { value: 0 }, scale: { value: 1 } },
         transparent: true,
-        opacity: 0.46,
         depthWrite: false,
+        blending: T.AdditiveBlending,
+        vertexShader: `
+          uniform float time, distance, scale;
+          varying float brightness;
+          void main(){
+            float depth=mod(position.z-distance,36.);
+            float y=mod(position.y-time*.42,12.);
+            float drift=sin(time*.71+position.z)*1.6;
+            vec3 snow=vec3(position.x+drift,y+depth*.39,3.-depth);
+            vec4 point=modelViewMatrix*vec4(snow,1.);
+            gl_Position=projectionMatrix*point;
+            gl_PointSize=clamp(scale/(.25-point.z),1.,9.);
+            brightness=smoothstep(0.,3.,depth)*(1.-smoothstep(18.,36.,depth))*smoothstep(0.,1.,y)*(1.-smoothstep(10.,12.,y));
+          }`,
+        fragmentShader: `
+          varying float brightness;
+          void main(){
+            float halo=1.-smoothstep(.0,.5,length(gl_PointCoord-.5));
+            gl_FragColor=vec4(.9,.95,1.,halo*brightness*.8);
+          }`,
       }),
     );
     this.wind.frustumCulled = false;
@@ -204,9 +226,13 @@ export class ClimbView {
     this.height = this.host.clientHeight;
     if (this.width === 0 || this.height === 0) return;
     this.camera.aspect = this.width / this.height;
-    this.camera.fov = this.camera.aspect < 0.85 ? 55 : 50;
+    this.camera.fov = this.camera.aspect < 0.85 ? 63 : 54;
     this.camera.updateProjectionMatrix();
+    const pixelBudget = this.lowQuality ? 950000 : 2300000;
+    const ratio = Math.sqrt(pixelBudget / (this.width * this.height));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.lowQuality ? 1.2 : 2, ratio));
     this.renderer.setSize(this.width, this.height, false);
+    this.wind.material.uniforms.scale.value = this.canvas.height * 0.043;
   }
 
   private addProp(prop: FallingProp) {
@@ -216,7 +242,35 @@ export class ClimbView {
     const radius = DROP_SPECS[prop.kind].width;
     const edge = new T.Mesh(
       ring,
-      new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, depthWrite: false }),
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+        uniforms: { tint: { value: new T.Color(color) }, pulse: { value: 1 } },
+        vertexShader: `
+          varying vec2 local;
+          void main(){
+            local=position.xy;
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 tint;
+          uniform float pulse;
+          varying vec2 local;
+          void main(){
+            float radius=length(local);
+            float bearing=atan(local.y,local.x);
+            float dashes=step(0.15,cos(20.*bearing));
+            float ticks=dashes*smoothstep(.91,.93,radius);
+            float rim=1.-smoothstep(.015,.034,abs(radius-.876));
+            float halo=1.-smoothstep(0.,.11,abs(radius-.88));
+            vec3 lit=mix(tint,vec3(1.,.90,.56),rim*.78);
+            gl_FragColor=vec4(lit,max(rim,max(ticks,.57*halo))*pulse);
+            #include <colorspace_fragment>
+          }
+        `,
+      }),
     );
     const fill = new T.Mesh(
       markerFill,
@@ -237,7 +291,7 @@ export class ClimbView {
     mesh.traverse((object) => {
       if (object.name === 'wheel') wheels.push(object);
     });
-    const view: PropView = { mesh, marker, wheels };
+    const view: PropView = { mesh, marker, wheels, warning: edge, footprint: fill };
     if (prop.kind === 'meteor') {
       const flame = new T.Group();
       for (const [index, color] of [0xff8c2b, 0xff4425, 0xffbd46, 0xffd48e].entries()) {
@@ -326,19 +380,16 @@ export class ClimbView {
           this.flameLight.intensity = 20 * stretch;
         }
       }
-      view.marker.visible = true;
-      if (view.marker.visible) {
-        view.marker.position.set(x, base + 0.048, -distance);
-        const airborne = altitude > 0;
-        view.marker.children[0].visible = airborne;
-        const fill = (view.marker.children[1] as T.Mesh).material as T.MeshBasicMaterial;
-        fill.color.setHex(airborne ? (prop.kind === 'meteor' ? 0xff4a57 : 0xffac45) : 0x231d2a);
-        fill.opacity = airborne ? 0.22 : 0.28;
-        view.marker.scale.setScalar(airborne ? 1 + Math.min(altitude, 8) * 0.07 : 0.88);
-        const throb = this.reducedMotion ? 0.2 : 0.23 * Math.sin(this.time * 11);
-        const mat = (view.marker.children[0] as T.Mesh).material as T.MeshBasicMaterial;
-        mat.opacity = 0.74 + throb;
-      }
+      view.marker.position.set(x, base + 0.048, -distance);
+      const airborne = altitude > 0;
+      view.warning.visible = airborne;
+      const fill = view.footprint.material;
+      fill.color.setHex(airborne ? (prop.kind === 'meteor' ? 0xff4a57 : 0xff8420) : 0x231d2a);
+      fill.opacity = airborne ? 0.22 : 0.28;
+      view.marker.scale.setScalar(airborne ? 1 + Math.min(altitude, 8) * 0.07 : 0.88);
+      view.warning.material.uniforms.pulse.value = this.reducedMotion
+        ? 1
+        : 0.83 + 0.17 * Math.sin(this.time * 11);
       if (!view.label) continue;
       projection
         .set(x, base + height + DROP_SPECS[prop.kind].height / 2 + 0.18, -distance)
@@ -411,7 +462,7 @@ export class ClimbView {
       this.slowFrames = dt > 0.038 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 2);
       if (this.slowFrames >= 12) {
         this.lowQuality = true;
-        this.renderer.setPixelRatio(Math.min(devicePixelRatio, 0.9));
+        this.resize();
         this.renderer.shadowMap.enabled = false;
         this.lights.castShadow = false;
       }
@@ -423,7 +474,7 @@ export class ClimbView {
     const distance = runner.distance;
     const y = ground(distance);
     const shoeContact = this.motion.draw(runner, run, this.time, dt);
-    this.shadow.position.set(runner.x, y + 0.025, -distance + 0.03);
+    this.shadow.position.set(runner.x, y + 0.057, -distance + 0.03);
     const curled = Math.sin(Math.PI * runner.tumble);
     this.shadow.scale.set(1 + curled * 0.18, 1 - curled * 0.32, 1);
     this.shadow.material.opacity = T.MathUtils.clamp(1 - runner.height * 0.35, 0.28, 1);
@@ -446,10 +497,11 @@ export class ClimbView {
       );
     }
     this.shake = Math.max(0, this.shake - dt * 0.88);
+    const waiting = run.elapsed === 0;
     desired.set(
       runner.x * (narrow ? 0.92 : 0.62),
-      y + (narrow ? 3.7 : 4.22) + Math.max(0, runner.height) * 0.3 - curled * 0.34,
-      -distance + (narrow ? 8.25 : 8.95),
+      y + (waiting && narrow ? 1.59 : 2.45) + Math.max(0, runner.height) * 0.3 - curled * 0.34,
+      -distance + (narrow ? (waiting ? 5.34 : 6.95) : 8.35),
     );
     const warp = Math.abs(this.lastDistance - distance) > 12;
     if (warp) this.camera.position.copy(desired);
@@ -457,7 +509,10 @@ export class ClimbView {
     this.lastDistance = distance;
     aim.set(
       runner.x * (narrow ? 0.85 : 0.5) + runner.side * 0.12,
-      y + (narrow ? 2.81 : 3.02) + Math.max(0, runner.height) * 0.35 - curled * 0.25,
+      y +
+        (narrow ? (waiting ? 3.31 : 4.01) : 3.48) +
+        Math.max(0, runner.height) * 0.35 -
+        curled * 0.25,
       -distance - 5.8,
     );
     if (warp) look.copy(aim);
@@ -469,10 +524,13 @@ export class ClimbView {
     );
     this.camera.updateMatrixWorld();
     this.course.positionRoad(distance);
-    this.course.sky.position.copy(this.camera.position);
-    this.wind.position.set(Math.sin(this.time * 0.25) * 3.4, y * 0.72, -distance * 0.88);
+    this.sky.update(this.camera, distance, this.time);
+    this.wind.position.set(0, y, -distance);
+    this.wind.visible = !this.reducedMotion;
+    this.wind.material.uniforms.time.value = this.time;
+    this.wind.material.uniforms.distance.value = distance;
     this.course.finish.scale.setScalar(1 + Math.sin(this.time * 3.2) * 0.08);
-    this.course.summit.visible = distance < SUMMIT + 5;
+    this.course.banner.position.y = 7 * T.MathUtils.smoothstep(distance, SUMMIT - 18, SUMMIT - 4);
     this.lights.position.set(-16, y + 24, -distance - 19);
     this.lights.target.position.set(0, y + 1.6, -distance - 5.5);
     this.renderProps(run, alpha);
@@ -485,6 +543,9 @@ export class ClimbView {
     this.observer.disconnect();
     if (this.expedition) disposeCourier(this.expedition);
     for (const view of this.propViews.values()) this.removeProp(view);
+    this.wind.material.dispose();
+    this.wind.geometry.dispose();
+    this.sky.dispose();
     this.glowTexture.dispose();
     this.renderer.dispose();
     this.canvas.remove();

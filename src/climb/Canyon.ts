@@ -5,97 +5,76 @@ export const SLOPE = 0.39;
 export const ground = (distance: number) => distance * SLOPE;
 export const incline = Math.atan(SLOPE);
 
-const sunrise = new T.Vector3(-0.3, 0.56, -0.8).normalize();
-const rockGeometry = new T.DodecahedronGeometry(1, 0);
 const unit = new T.BoxGeometry(1, 1, 1);
-
-function makeSky(scene: T.Scene) {
-  const sky = new T.Mesh(
-    new T.SphereGeometry(225, 24, 16),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      uniforms: { sunDirection: { value: sunrise } },
-      vertexShader: `
-        varying vec3 vDirection;
-        void main() {
-          vDirection = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 sunDirection;
-        varying vec3 vDirection;
-        float hash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-        }
-        float noise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1,0)), u.x),
-                     mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x), u.y);
-        }
-        void main() {
-          vec3 direction = normalize(vDirection);
-          float height = direction.y;
-          vec3 color = mix(vec3(0.96, 0.56, 0.37), vec3(0.17, 0.35, 0.61), smoothstep(-0.24, 0.17, height));
-          color = mix(color, vec3(0.058, 0.125, 0.29), smoothstep(0.10, 0.79, height));
-          float sun = max(0.0, dot(direction, sunDirection));
-          vec2 clouds = vec2(direction.x * 14.0 + direction.z * 5.0, height * 34.0);
-          float vapour = noise(clouds) * 0.64 + noise(clouds * 2.2 + 6.0) * 0.36;
-          float cloudLayer = smoothstep(0.48, 0.78, vapour)
-            * smoothstep(-0.05, 0.09, height) * (1.0 - smoothstep(0.36, 0.67, height));
-          color = mix(color, vec3(0.59, 0.48, 0.46) + pow(sun, 4.0) * vec3(0.56, 0.29, 0.12), cloudLayer * 0.58);
-          color += vec3(1.0, 0.50, 0.2) * (0.28 * pow(sun, 12.0) + 2.0 * smoothstep(0.997, 0.9994, sun));
-          gl_FragColor = vec4(color, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-    }),
-  );
-  sky.renderOrder = -3;
-  scene.add(sky);
-  return sky;
-}
 
 function panelTexture() {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
+  // A single reusable plate with a bevel, grip grooves and inset corner hardware.
+  canvas.width = 512;
+  canvas.height = 704;
   const g = canvas.getContext('2d')!;
-  g.fillStyle = '#a7adba';
-  g.fillRect(0, 0, 256, 256);
-  for (let y = 4; y < 251; y += 4) {
-    g.fillStyle = y % 12 === 0 ? '#959ca9' : '#b1b6c1';
-    g.fillRect(8, y, 240, 1);
-  }
-  const sheen = g.createLinearGradient(0, 0, 256, 256);
-  sheen.addColorStop(0, '#f5e9ce35');
-  sheen.addColorStop(0.47, '#ffffff00');
-  sheen.addColorStop(1, '#252c4055');
-  g.fillStyle = sheen;
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 210; i++) {
-    const x = 10 + ((i * 103) % 236);
-    const y = 10 + ((i * i * 17 + i * 37) % 236);
-    g.fillStyle = i % 3 ? '#242d3741' : '#fff4da45';
-    g.fillRect(x, y, 1 + (i % 6), i % 4 ? 1 : 2);
-  }
-  g.strokeStyle = '#505968';
+  g.fillStyle = '#263959';
+  g.fillRect(0, 0, 512, 704);
+  const alloy = g.createLinearGradient(0, 0, 512, 0);
+  alloy.addColorStop(0, '#9baecf');
+  alloy.addColorStop(0.14, '#aab9d4');
+  alloy.addColorStop(0.42, '#b5c5db');
+  alloy.addColorStop(0.91, '#a6b4ce');
+  alloy.addColorStop(1, '#97a9ca');
+  g.fillStyle = alloy;
+  g.beginPath();
+  g.roundRect(3, 4, 506, 695, 13);
+  g.fill();
+  g.strokeStyle = '#e4ebfb';
   g.lineWidth = 2;
-  g.strokeRect(3, 3, 250, 250);
-  g.strokeStyle = '#c3ced2';
-  g.strokeRect(7, 7, 242, 242);
-  g.fillStyle = '#576274';
-  for (const xy of [14, 242]) {
-    for (const x of [14, 70, 126, 182, 242]) {
+  g.stroke();
+  for (let row = 0; row < 110; row++) {
+    const y = 24 + row * 6;
+    g.fillStyle = '#29395821';
+    g.fillRect(42, y, 428, 1);
+    g.fillStyle = '#ffffff24';
+    g.fillRect(42, y + 1, 428, 1);
+  }
+  for (const x of [0, 512]) {
+    g.save();
+    g.translate(x, 0);
+    if (x) g.scale(-1, 1);
+    g.fillStyle = '#414f72';
+    g.fillRect(26, 64, 3, 576);
+    g.fillStyle = '#eff4ff95';
+    g.fillRect(29, 64, 2, 576);
+    for (const y of [0, 704]) {
+      g.save();
+      g.translate(0, y);
+      if (y) g.scale(1, -1);
+      g.scale(0.76, 0.78);
+      g.fillStyle = '#25385e';
       g.beginPath();
-      g.arc(x, xy, 2.4, 0, Math.PI * 2);
+      g.moveTo(8, 8);
+      g.lineTo(106, 8);
+      g.lineTo(84, 27);
+      g.lineTo(46, 27);
+      g.lineTo(16, 57);
+      g.lineTo(8, 57);
+      g.closePath();
       g.fill();
-      g.fillStyle = '#c3cbd7';
-      g.fillRect(x - 1.2, xy - 1.75, 2.5, 0.8);
-      g.fillStyle = '#576274';
+      g.fillStyle = '#88d5eb';
+      g.fillRect(44, 13, 36, 5);
+      g.fillStyle = '#a4b5ce';
+      g.beginPath();
+      g.arc(23, 22, 8, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#394767';
+      g.fillRect(18, 20, 10, 4);
+      g.restore();
     }
+    g.restore();
+  }
+  for (let i = 0; i < 720; i++) {
+    const x = 37 + ((i * 137) % 435);
+    const y = 30 + ((i * i * 17 + i * 43) % 644);
+    g.fillStyle = i % 3 ? '#22335422' : '#ffffff66';
+    g.fillRect(x, y, 1 + (i % 10), i % 7 ? 1 : 2);
   }
   const tex = new T.CanvasTexture(canvas);
   tex.colorSpace = T.SRGBColorSpace;
@@ -121,25 +100,24 @@ function warmMesh(mesh: T.Mesh) {
 }
 
 export function makeCanyon(scene: T.Scene) {
-  const sky = makeSky(scene);
-  scene.fog = new T.FogExp2(0xb29bac, 0.0082);
-  const tint = [0x657a91, 0x667894, 0x536984, 0x6b8097, 0x5e708c].map(
+  scene.fog = new T.FogExp2(0xffd7b8, 0.011);
+  const tint = [0x7ea2da, 0x85abe0, 0x7ea4d7].map(
     (color) =>
       new T.MeshStandardMaterial({
         color,
         map: panelTextureShared(),
-        roughness: 0.58,
-        metalness: 0.3,
+        roughness: 0.48,
+        metalness: 0.21,
         bumpMap: panelTextureShared(),
-        bumpScale: 0.023,
+        bumpScale: 0.012,
       }),
   );
-  const dark = surface(0x39415b);
-  const steel = surface(0x52637b, 0.52, 0.26);
-  const stripe = surface(0xffad45);
-  const pale = surface(0xffe3a9);
-  const neon = radiant(0xffa04b, 0.65);
-  const teal = radiant(0x72e8db, 0.28);
+  const dark = surface(0x132648);
+  const steel = surface(0x365987, 0.52, 0.26);
+  const stripe = surface(0xff7819);
+  const pale = surface(0xffe2a1);
+  const neon = radiant(0xff7211, 0.84);
+  const teal = radiant(0x26ddff, 1.4);
 
   // Two 144 m sections cover the full repeating pattern of plates, posts and arrows.
   // Placed copies share GPU buffers, including the shortened section at the summit.
@@ -186,10 +164,13 @@ export function makeCanyon(scene: T.Scene) {
       for (let slot = -2; slot <= 2; slot++) {
         put(side * 4.33, 0.023, z + slot * 0.49, 0.32, 0.024, 0.09, steel);
       }
-      put(side * 1.705, 0.002, z, 0.075, 0.025, 1.45, pale);
+      put(side * 1.705, 0.002, z, 0.06, 0.025, 1.42, pale);
+      put(side * 4.73, 0.015, z, 0.29, 0.035, interval * 1.069, stripe);
+      put(side * 5.1, 0.25, z, 0.22, 0.2, interval * 1.069, dark);
+      put(side * 5.08, 0.37, z, 0.145, 0.045, interval * 1.069, teal);
       put(side * (HALF_TRACK + 0.085), 0.075, z, 0.32, 0.29, interval * 1.069, steel);
       put(side * (HALF_TRACK - 0.255), 0.0, z, 0.105, 0.032, interval * 1.069, stripe);
-      put(side * (HALF_TRACK - 0.095), 0.25, z, 0.1, 0.068, 0.69, i % 2 ? neon : teal);
+      put(side * (HALF_TRACK - 0.095), 0.25, z, 0.18, 0.07, 0.98, neon);
       if (i % 2 === 0) {
         const beam = put(side * 4.8, -1.23, z, 0.3, 1.77, 0.38, dark, false);
         beam.rotation.z = side * 0.34;
@@ -198,9 +179,9 @@ export function makeCanyon(scene: T.Scene) {
   }
   for (let z = 0; z < repeatLength; z += 32) {
     const put = row(z);
-    for (const x of [-2.3, 0, 2.3]) {
-      const left = put(x - 0.245, 0.045, z + 0.8, 0.09, 0.025, 0.73, pale);
-      const right = put(x + 0.245, 0.045, z + 0.8, 0.09, 0.025, 0.73, pale);
+    for (const x of [-3.41, 0, 3.41]) {
+      const left = put(x - 0.245, 0.045, z + 0.8, 0.175, 0.025, 0.81, neon);
+      const right = put(x + 0.245, 0.045, z + 0.8, 0.175, 0.025, 0.81, neon);
       left.rotation.y = -0.74;
       right.rotation.y = 0.74;
     }
@@ -210,8 +191,11 @@ export function makeCanyon(scene: T.Scene) {
     const put = row(z);
     for (const side of [-1, 1]) {
       const x = side * 5.06;
-      put(x, 0.44, z, 0.4, 0.88, 0.62, dark, false);
-      put(x, 0.91, z, 0.46, 0.18, 0.71, side < 0 ? teal : neon, false);
+      put(x, 0.55, z, 0.39, 1.1, 0.63, dark, false);
+      put(x, 1.1, z, 0.46, 0.18, 0.71, neon, false);
+      put(x, 0.76, z - 0.325, 0.22, 0.38, 0.052, teal, false);
+      put(x, 0.47, z, 0.43, 0.09, 0.68, stripe, false);
+      put(x, 1.22, z, 0.5, 0.085, 0.76, steel, false);
       put(side * 5.3, -0.47, z, 0.35, 1.18, 1.0, steel, false);
       for (let i = 0; i < 4; i++) {
         const strut = put(side * 4.65, 0.005, z + i * 0.43, 0.64, 0.026, 0.1, stripe);
@@ -276,15 +260,15 @@ export function makeCanyon(scene: T.Scene) {
   positionRoad(0);
 
   const lineCount = Math.ceil(SUMMIT / 32);
-  const lines = new T.InstancedMesh(unit, pale, lineCount - 1);
+  const lines = new T.InstancedMesh(unit, pale, lineCount);
   const finishLine = new T.Mesh(unit, neon);
-  for (let i = 0; i < lineCount; i++) {
-    const z = 32 * i;
+  for (let i = 0; i <= lineCount; i++) {
+    const z = i === lineCount ? SUMMIT : 32 * i;
     finishLine.position.set(0, ground(z) + 0.014, -z);
     finishLine.rotation.x = incline;
     finishLine.scale.set(9.4, 0.026, 0.075);
     finishLine.updateMatrix();
-    if (i < lineCount - 1) lines.setMatrixAt(i, finishLine.matrix);
+    if (i < lineCount) lines.setMatrixAt(i, finishLine.matrix);
   }
   lines.receiveShadow = finishLine.receiveShadow = true;
   warmMesh(finishLine);
@@ -296,6 +280,8 @@ export function makeCanyon(scene: T.Scene) {
   top.position.set(0, ground(SUMMIT), -SUMMIT);
   scene.add(top);
   top.add(summit);
+  const banner = new T.Group();
+  summit.add(banner);
   const segment = (
     w: number,
     h: number,
@@ -317,8 +303,8 @@ export function makeCanyon(scene: T.Scene) {
     segment(0.88, 0.4, 1.8, sign * 4.85, 0.25, 0.1, steel);
     segment(0.83, 0.38, 0.52, sign * 3.96, 4.58, 0.15, neon);
   }
-  segment(9.03, 0.95, 1.01, 0, 4.35, 0, material);
-  segment(9.03, 0.085, 0.46, 0, 4.8, 0.41, neon);
+  banner.add(segment(9.03, 0.95, 1.01, 0, 4.35, 0, material));
+  banner.add(segment(9.03, 0.085, 0.46, 0, 4.8, 0.41, neon));
   const signCanvas = document.createElement('canvas');
   signCanvas.width = 512;
   signCanvas.height = 112;
@@ -337,7 +323,7 @@ export function makeCanyon(scene: T.Scene) {
     new T.MeshBasicMaterial({ map: signTex }),
   );
   sign.position.set(0, 4.33, 0.512);
-  summit.add(sign);
+  banner.add(sign);
   const finish = new T.Mesh(
     new T.RingGeometry(2.62, 2.74, 48),
     new T.MeshBasicMaterial({ color: 0xffcb72, side: T.DoubleSide }),
@@ -349,34 +335,7 @@ export function makeCanyon(scene: T.Scene) {
     if (object instanceof T.Mesh) warmMesh(object);
   });
 
-  // Distant rock pillars use instancing so a full canyon takes a few draw calls.
-  let seed = 19253;
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  const pillarPalette = [0x8d4e5b, 0xa86055, 0xbd7c62, 0x6a536c];
-  const formation = new T.InstancedMesh(rockGeometry, surface(0xffffff), Math.ceil(SUMMIT * 0.85));
-  const transform = new T.Object3D();
-  for (let i = 0; i < formation.count; i++) {
-    const side = i % 2 ? 1 : -1;
-    const z = random() * (SUMMIT + 80) - 32;
-    const x = side * (12 + random() * 47);
-    const height = 4 + random() ** 1.65 * 25 + (Math.abs(x) - 12) * 0.2;
-    transform.position.set(x, ground(z) - 24 + random() * 8, -z);
-    transform.scale.set(3 + random() * 8, height, 4 + random() * 8);
-    transform.rotation.set((random() - 0.5) * 0.22, random() * Math.PI, (random() - 0.5) * 0.35);
-    transform.updateMatrix();
-    formation.setMatrixAt(i, transform.matrix);
-    formation.setColorAt(i, new T.Color(pillarPalette[i % 4]));
-  }
-  scene.add(formation);
-  const floor = new T.Mesh(new T.PlaneGeometry(480, 480), surface(0xe2a588));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, -25, -55);
-  floor.receiveShadow = true;
-  scene.add(floor);
-  return { sky, summit, finish, positionRoad };
+  return { banner, finish, positionRoad };
 }
 
 let sharedTexture: T.CanvasTexture | undefined;

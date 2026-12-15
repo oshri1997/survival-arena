@@ -17,7 +17,7 @@ export interface CourierRig {
 }
 
 export async function loadCourier(): Promise<CourierRig> {
-  const { scene } = await new GLTFLoader().loadAsync('/assets/climb/johnny-face.glb');
+  const { scene } = await new GLTFLoader().loadAsync('/assets/climb/johnny-alpine.glb');
   try {
     const pivot = (name: string) => {
       const node = scene.getObjectByName(name);
@@ -40,7 +40,21 @@ export async function loadCourier(): Promise<CourierRig> {
       boots: pair('Boot'),
     };
     rig.root.traverse((object) => {
-      if (object instanceof Mesh) object.castShadow = object.receiveShadow = true;
+      if (!(object instanceof Mesh)) return;
+      object.castShadow = true;
+      // Short-range occlusion is baked into the mesh. A soft edge light separates
+      // the moving silhouette from the deck without a full-screen bloom pass.
+      object.receiveShadow = false;
+      const material: Material = object.material;
+      material.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `float edge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+           float sunrise = smoothstep(-0.45, 0.72, dot(normal, vec3(-0.74, 0.67, 0.0)));
+           outgoingLight += edge * mix(vec3(0.045,0.08,0.17),vec3(1.0,0.53,0.17),sunrise);
+           #include <opaque_fragment>`,
+        );
+      };
     });
     return rig;
   } catch (error) {

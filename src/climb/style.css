@@ -54,7 +54,7 @@ body {
 }
 
 .vignette {
-  background: linear-gradient(0deg, #111524d6, transparent 29%, transparent 75%, #0b192b90);
+  background: linear-gradient(0deg, #07102687, transparent 20%, transparent 70%, #081639c4);
 }
 
 .race-hud {
@@ -64,7 +64,7 @@ body {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: start;
-  gap: 11px 12px;
+  gap: 7px 12px;
   pointer-events: none;
   text-shadow: 0 2px 9px #091527b3;
 }
@@ -86,14 +86,15 @@ body {
   margin: 0;
   color: #fff8e6;
   font-size: clamp(15px, 2.5vw, 38px);
-  letter-spacing: -0.053em;
+  letter-spacing: -0.038em;
+  font-style: italic;
   line-height: 1;
   font-weight: 800;
   white-space: nowrap;
 }
 
 .identity em {
-  font-style: normal;
+  padding-left: 0.15em;
   color: var(--gold);
 }
 .identity > span {
@@ -136,10 +137,10 @@ body {
 }
 .countdown {
   position: absolute;
-  top: 47%;
+  top: 43%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(200px, 64vw, 36dvh);
+  width: min(192px, 54vw, 27dvh);
   display: grid;
   justify-items: center;
   gap: 7px;
@@ -259,7 +260,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .meter {
-  height: 7px;
+  height: 8px;
   border-radius: 8px;
   background: #182235d6;
   overflow: hidden;
@@ -397,7 +398,9 @@ body {
   justify-self: center;
   max-width: 100%;
   text-align: center;
-  text-shadow: 0 1px 6px #1b2438;
+  text-shadow:
+    0 1px 3px #081535,
+    0 0 9px #0d1a44;
 }
 .audience p {
   margin: 0 0 4px;
@@ -420,7 +423,10 @@ body {
   list-style: none;
   border: 1px solid #bccbd745;
   border-radius: 12px;
-  background: #182435b8;
+  background: linear-gradient(120deg, #0d2452dc, #13264dc9);
+  box-shadow:
+    0 5px 18px #091b4238,
+    inset 0 1px #ffffff20;
 }
 .audience li {
   display: grid;
@@ -496,8 +502,8 @@ body {
 }
 @media (max-height: 730px) {
   .countdown {
-    top: max(48%, calc(185px + 16dvh));
-    width: min(165px, 32dvh, 64vw);
+    top: max(44%, calc(172px + 15dvh));
+    width: min(165px, 25dvh, 54vw);
   }
   .countdown-ring b {
     font-size: min(88px, 17dvh);
